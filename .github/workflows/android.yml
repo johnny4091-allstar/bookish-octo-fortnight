@@ -22,7 +22,25 @@ jobs:
         run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
 
       - name: Build, unit test and lint
-        run: ./gradlew assembleDebug testDebugUnitTest lintDebug --continue --stacktrace
+        run: ./gradlew assembleDebug testDebugUnitTest lintDebug --continue
+
+      - name: Summarise test and lint failures
+        if: failure()
+        run: |
+          echo "=== Failing unit tests ==="
+          for f in app/build/test-results/testDebugUnitTest/*.xml; do
+            [ -f "$f" ] || continue
+            python3 - "$f" <<'PY'
+          import sys, xml.etree.ElementTree as ET
+          for tc in ET.parse(sys.argv[1]).getroot().iter("testcase"):
+              for fl in list(tc.findall("failure")) + list(tc.findall("error")):
+                  msg = (fl.text or fl.get("message") or "").strip().splitlines()
+                  print(f"FAIL {tc.get('classname')}.{tc.get('name')}")
+                  print("   " + "\n   ".join(msg[:15]))
+          PY
+          done
+          echo "=== Lint errors ==="
+          if [ -f app/build/reports/lint-results-debug.txt ]; then grep -B1 -A3 "Error:" app/build/reports/lint-results-debug.txt | head -200; fi
 
       - name: Upload debug APK
         if: always()
