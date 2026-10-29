@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Cookbook</string>
+    <string name="channel_timers">Cooking timers</string>
+    <string name="channel_timers_desc">Alerts when a cooking step timer finishes</string>
+    <string name="channel_reminders">Meal reminders</string>
+    <string name="channel_reminders_desc">Daily reminder about your planned meals</string>
+</resources>
