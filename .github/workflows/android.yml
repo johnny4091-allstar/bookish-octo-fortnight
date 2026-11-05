@@ -28,7 +28,7 @@ jobs:
         if: failure()
         run: |
           echo "=== Failing unit tests ==="
-          for f in app/build/test-results/testDebugUnitTest/*.xml; do
+          for f in */build/test-results/testDebugUnitTest/*.xml; do
             [ -f "$f" ] || continue
             python3 - "$f" <<'PY'
           import sys, xml.etree.ElementTree as ET
@@ -40,7 +40,9 @@ jobs:
           PY
           done
           echo "=== Lint errors ==="
-          if [ -f app/build/reports/lint-results-debug.txt ]; then grep -B1 -A3 "Error:" app/build/reports/lint-results-debug.txt | head -200; fi
+          for r in */build/reports/lint-results-debug.txt; do
+            [ -f "$r" ] && grep -B1 -A3 "Error:" "$r" | head -200
+          done
 
       - name: Upload debug APK
         if: always()
@@ -48,6 +50,14 @@ jobs:
         with:
           name: app-debug-apk
           path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: warn
+
+      - name: Upload Pain Tracker APK
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pain-tracker-debug-apk
+          path: paintracker/build/outputs/apk/debug/paintracker-debug.apk
           if-no-files-found: warn
 
       - name: Upload test and lint reports
@@ -58,4 +68,6 @@ jobs:
           path: |
             app/build/reports/
             app/build/test-results/
+            paintracker/build/reports/
+            paintracker/build/test-results/
           if-no-files-found: ignore

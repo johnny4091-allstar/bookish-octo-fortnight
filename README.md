@@ -169,3 +169,8 @@ The app requests no camera or storage permissions. Photos come from the system P
 ```
 
 Import also accepts a bare array of recipes or a single recipe object. Unknown fields are ignored. Local photo paths are not exported, because they only exist on the original device.
+
+## Pain Tracker app
+
+This repository also contains a separate **Pain Tracker** Android app in the `paintracker/` module.
+See [paintracker/README.md](paintracker/README.md).
