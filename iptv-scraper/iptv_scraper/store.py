@@ -62,6 +62,12 @@ def data_dir():
     return d
 
 
+SPORT_WORDS = ("sport", "nfl", "nba", "mlb", "nhl", "ufc", "wwe", "wrestl", "boxing", "golf",
+               "tennis", "soccer", "futbol", "fifa", "cricket", "rugby", "racing", "f1 ", "speed",
+               "motor", "poker", "surf", "olympic", "espn", "bein", "willow", "fubo", "ocho", "golazo",
+               "kickboxing", "outdoor")
+
+
 class Store:
     def __init__(self, path=None):
         self.lock = threading.RLock()
@@ -75,6 +81,8 @@ class Store:
                                  "(SELECT 1 FROM channels WHERE source_id=s.id)").fetchall():
             if DEAD_URL.match(r["url"]):
                 self.db.execute("DELETE FROM sources WHERE id=?", (r["id"],))
+        # an earlier version doubled the path when a full FastChannels playlist link was pasted
+        self.db.execute("UPDATE OR IGNORE sources SET url=substr(url,1,length(url)-4) WHERE url LIKE '%/m3u/m3u'")
         self.db.commit()
         if not self.db.execute("SELECT 1 FROM sources").fetchone():
             for n, u, e in DEFAULT_SOURCES:
@@ -181,6 +189,11 @@ class Store:
         if kind in ("live", "movie"):
             cond.append("c.kind=?")
             args.append(kind)
+        elif kind == "sports":
+            cond.append("c.kind='live'")
+            cond.append("(" + " OR ".join(["LOWER(c.name) LIKE ?"] * len(SPORT_WORDS)
+                                           + ["LOWER(c.grp) LIKE '%sport%'"]) + ")")
+            args += ["%" + w + "%" for w in SPORT_WORDS]
         if ids:
             cond.append("c.id IN (%s)" % ",".join("?" * len(ids)))
             args += list(ids)
