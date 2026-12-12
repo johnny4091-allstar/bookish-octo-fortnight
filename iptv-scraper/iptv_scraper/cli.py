@@ -35,24 +35,25 @@ def firewall_args(port, name="IPTV Scraper"):
             f'protocol=TCP localport={int(port)} profile=any')
 
 
-def open_firewall(port):
-    """Add a Windows Firewall rule; asks for administrator permission (UAC prompt)."""
+def firewall_request(port):
+    """Ask Windows (UAC prompt) to add a firewall rule. Returns (ok, message)."""
     args = firewall_args(port)
     if sys.platform != "win32":
-        print("Not Windows. The Windows command would be:\n  netsh " + args)
-        return 1
+        return False, "Not Windows. The Windows command would be: netsh " + args
     import ctypes
-    # delete any old rule with the same name first, then add (runs elevated through cmd)
     cmd = (f'/c netsh advfirewall firewall delete rule name="IPTV Scraper" >nul 2>&1 & '
            f'netsh {args} & echo. & pause')
     rc = ctypes.windll.shell32.ShellExecuteW(None, "runas", "cmd.exe", cmd, None, 1)
     if rc <= 32:
-        print("Windows did not give permission (or the prompt was cancelled). "
-              "Right-click Command Prompt, choose 'Run as administrator', then run:\n  netsh " + args)
-        return 1
-    print(f"A window opened to add the firewall rule for port {port}. Approve the prompt, "
-          "check it says 'Ok.', then start the app again.")
-    return 0
+        return False, ("Windows did not give permission (or the prompt was cancelled). Run in an "
+                       "Administrator Command Prompt: netsh " + args)
+    return True, f"Approve the Windows prompt to open port {port}, then check the window says Ok."
+
+
+def open_firewall(port):
+    ok, msg = firewall_request(port)
+    print(msg)
+    return 0 if ok else 1
 
 
 def make_session():
@@ -154,9 +155,11 @@ def build_parser():
                    help="use a FastChannels server as the playlist source (default port 5523)")
     p.add_argument("--feed", metavar="SLUG", help="FastChannels feed to read (with --fastchannels)")
     p.add_argument("--web", action="store_true", help="start the local web app (default when no options are given)")
-    p.add_argument("--port", type=int, default=8765, help="web app port (default 8765)")
-    p.add_argument("--host", default="127.0.0.1",
-                   help="address to listen on; use 0.0.0.0 for access from other devices (needs --password)")
+    p.add_argument("--port", type=int, help="web app port (default 8765)")
+    p.add_argument("--background", action="store_true",
+                   help="start the web app without a window or browser (used by Start with Windows)")
+    p.add_argument("--host", help="address to listen on for this run, e.g. 0.0.0.0 (needs a password). "
+                   "Normally set Remote access in the app's Settings instead")
     p.add_argument("--password", help="password for remote access (or set IPTV_PASSWORD)")
     p.add_argument("--open-firewall", action="store_true",
                    help="add a Windows Firewall rule for --port (asks for administrator permission)")
@@ -196,12 +199,16 @@ def main(argv=None):
         return 0 if msg.startswith("Updated") else 1
 
     if args.open_firewall:
-        return open_firewall(args.port)
+        return open_firewall(args.port or 8765)
 
     query = args.channel
-    if args.web or not query:  # no channel given -> web app
+    if args.web or args.background or not query:  # no channel given -> web app
         from .web import serve
-        serve(args.port, host=args.host, password=args.password or os.environ.get("IPTV_PASSWORD"))
+        if args.background:
+            from .autostart import hide_console
+            hide_console()
+        serve(args.port, host=args.host, password=args.password or os.environ.get("IPTV_PASSWORD"),
+              background=args.background)
         return 0
 
     session = make_session()

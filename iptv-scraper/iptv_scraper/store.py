@@ -55,8 +55,8 @@ PRESETS = (
 
 
 def data_dir():
-    base = os.environ.get("APPDATA") or os.path.expanduser("~")
-    d = os.path.join(base, "IPTVScraper")
+    d = os.environ.get("IPTV_DATA_DIR") or os.path.join(
+        os.environ.get("APPDATA") or os.path.expanduser("~"), "IPTVScraper")
     os.makedirs(d, exist_ok=True)
     return d
 

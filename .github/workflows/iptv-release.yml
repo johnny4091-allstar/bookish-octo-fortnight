@@ -24,7 +24,8 @@ jobs:
           test "iptv-v$v" = "${GITHUB_REF_NAME}" || { echo "Tag ${GITHUB_REF_NAME} does not match version $v"; exit 1; }
       - run: pip install -r requirements.txt pytest pyinstaller
       - run: python -m pytest tests
-      - run: python -m PyInstaller --onefile --name iptv-scraper --console launcher.py
+      - run: python -m iptv_scraper.buildassets build_assets
+      - run: python -m PyInstaller --onefile --name iptv-scraper --console --icon build_assets/icon.ico --version-file build_assets/version_info.txt launcher.py
       - name: Checksum
         shell: bash
         run: cd dist && sha256sum iptv-scraper.exe | awk '{print $1"  iptv-scraper.exe"}' > iptv-scraper.exe.sha256

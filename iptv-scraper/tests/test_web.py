@@ -132,3 +132,82 @@ def test_epg_from_header_and_dead_source_cleanup():
     st2 = Store(path)
     names = {s["name"] for s in st2.sources()}
     assert "dead" not in names and "custom" in names
+
+
+def _wait(fn, timeout=8):
+    import time
+    end = time.time() + timeout
+    while time.time() < end:
+        try:
+            if fn():
+                return True
+        except requests.RequestException:
+            pass
+        time.sleep(0.1)
+    return False
+
+
+def test_remote_access_is_saved_and_toggles_live(monkeypatch):
+    import socket
+    from iptv_scraper import settings
+    monkeypatch.setenv("IPTV_DATA_DIR", tempfile.mkdtemp())
+    with socket.socket() as sk:
+        sk.bind(("127.0.0.1", 0)); port = sk.getsockname()[1]
+    store = Store(os.path.join(tempfile.mkdtemp(), "r.db"))
+    t = threading.Thread(target=lambda: web.serve(port=port, open_browser=False, store=store), daemon=True)
+    t.start()
+    base = f"http://127.0.0.1:{port}"
+    assert _wait(lambda: requests.get(base + "/api/settings").status_code == 200)
+    s = requests.get(base + "/api/settings").json()
+    assert s["remote"] is False and s["remote_now"] is False and s["has_password"] is False
+    # remote needs a password first; weak ones are rejected
+    assert requests.post(base + "/api/settings", json={"remote": True}).status_code == 400
+    assert requests.post(base + "/api/settings", json={"remote": True, "password": "short"}).status_code == 400
+    assert requests.post(base + "/api/settings", json={"remote": True, "password": "long enough pw"}).json() == {"ok": True}
+    # server rebinds with the password required, and the choice is saved to disk
+    assert _wait(lambda: requests.get(base + "/api/settings").status_code == 401)
+    saved = settings.load()
+    assert saved["remote"] is True and saved["pw_hash"] and "long enough pw" not in json.dumps(saved)
+    auth = ("me", "long enough pw")
+    assert requests.get(base + "/api/settings", auth=auth).json()["remote_now"] is True
+    assert requests.get(base + "/api/settings", auth=("me", "wrong")).status_code == 401
+    # turn it off again, without restarting the app
+    assert requests.post(base + "/api/settings", json={"remote": False}, auth=auth).json() == {"ok": True}
+    assert _wait(lambda: requests.get(base + "/api/settings").status_code == 200)
+    assert requests.get(base + "/api/settings").json()["remote_now"] is False
+    assert settings.load()["remote"] is False
+    # quit stops the server loop
+    requests.post(base + "/api/quit", json={})
+    t.join(timeout=8)
+    assert not t.is_alive()
+
+
+def test_saved_remote_setting_applies_on_next_start(monkeypatch):
+    import socket
+    from iptv_scraper import settings
+    monkeypatch.setenv("IPTV_DATA_DIR", tempfile.mkdtemp())
+    st = settings.load(); settings.set_password(st, "saved password"); st["remote"] = True; settings.save(st)
+    with socket.socket() as sk:
+        sk.bind(("127.0.0.1", 0)); port = sk.getsockname()[1]
+    store = Store(os.path.join(tempfile.mkdtemp(), "s.db"))
+    t = threading.Thread(target=lambda: web.serve(port=port, open_browser=False, store=store), daemon=True)
+    t.start()
+    base = f"http://127.0.0.1:{port}"
+    assert _wait(lambda: requests.get(base + "/api/settings").status_code == 401)  # remote on, no flags needed
+    assert requests.get(base + "/api/settings", auth=("x", "saved password")).status_code == 200
+    requests.post(base + "/api/quit", json={}, auth=("x", "saved password"))
+    t.join(timeout=8)
+
+
+def test_favicon_is_served():
+    store = Store(os.path.join(tempfile.mkdtemp(), "f.db"))
+    app = start(web.make_handler(store, web.Jobs()))
+    r = requests.get(f"http://127.0.0.1:{app.server_address[1]}/favicon.ico")
+    assert r.status_code == 200 and r.content[:4] == b"\x00\x00\x01\x00"
+
+
+def test_friendly_errors():
+    r404 = requests.Response(); r404.status_code = 404
+    assert "404" in web.friendly_error(requests.HTTPError(response=r404)) and "no longer exists" in web.friendly_error(requests.HTTPError(response=r404))
+    assert "too long" in web.friendly_error(requests.Timeout())
+    assert "Could not connect" in web.friendly_error(requests.ConnectionError("x"))

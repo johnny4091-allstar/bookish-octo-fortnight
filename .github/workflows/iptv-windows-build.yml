@@ -16,7 +16,8 @@ jobs:
           python-version: "3.12"
       - run: pip install -r requirements.txt pytest pyinstaller
       - run: python -m pytest tests
-      - run: python -m PyInstaller --onefile --name iptv-scraper --console launcher.py
+      - run: python -m iptv_scraper.buildassets build_assets
+      - run: python -m PyInstaller --onefile --name iptv-scraper --console --icon build_assets/icon.ico --version-file build_assets/version_info.txt launcher.py
       - uses: actions/upload-artifact@v4
         with:
           name: iptv-scraper-windows
