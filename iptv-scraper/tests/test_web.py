@@ -320,3 +320,14 @@ def test_file_upload_source_and_old_database_migration():
     db.commit(); db.close()
     st = Store(old)
     assert st.sources()[0]["type"] == "m3u" and st.query()[0][0]["kind"] == "live"
+
+
+def test_sports_filter(tmp_path):
+    from iptv_scraper.store import Store
+    from iptv_scraper.m3u import Channel
+    st = Store(str(tmp_path / "s.db"))
+    sid = st.add_source("t", "http://x/t.m3u")
+    st.replace_channels(sid, [Channel("NFL Channel", "http://a/1"), Channel("beIN SPORTS XTRA", "http://a/2"),
+                              Channel("Cooking Show", "http://a/3"), Channel("Local News", "http://a/4", "Sports Talk")])
+    names = sorted(r["name"] for r in st.query(kind="sports")[0])
+    assert names == ["Local News", "NFL Channel", "beIN SPORTS XTRA"]

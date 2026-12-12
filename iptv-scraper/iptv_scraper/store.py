@@ -62,6 +62,12 @@ def data_dir():
     return d
 
 
+SPORT_WORDS = ("sport", "nfl", "nba", "mlb", "nhl", "ufc", "wwe", "wrestl", "boxing", "golf",
+               "tennis", "soccer", "futbol", "fifa", "cricket", "rugby", "racing", "f1 ", "speed",
+               "motor", "poker", "surf", "olympic", "espn", "bein", "willow", "fubo", "ocho", "golazo",
+               "kickboxing", "outdoor")
+
+
 class Store:
     def __init__(self, path=None):
         self.lock = threading.RLock()
@@ -183,6 +189,11 @@ class Store:
         if kind in ("live", "movie"):
             cond.append("c.kind=?")
             args.append(kind)
+        elif kind == "sports":
+            cond.append("c.kind='live'")
+            cond.append("(" + " OR ".join(["LOWER(c.name) LIKE ?"] * len(SPORT_WORDS)
+                                           + ["LOWER(c.grp) LIKE '%sport%'"]) + ")")
+            args += ["%" + w + "%" for w in SPORT_WORDS]
         if ids:
             cond.append("c.id IN (%s)" % ",".join("?" * len(ids)))
             args += list(ids)
