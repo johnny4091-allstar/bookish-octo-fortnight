@@ -14,7 +14,8 @@ from .m3u import Channel, parse_m3u, write_m3u
 
 DEFAULT_SOURCES = ["https://iptv-org.github.io/iptv/index.m3u"]
 WORKERS = 25
-HEADERS = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) iptv-scraper/" + __version__}
+# Many providers only answer player-like clients, so present as VLC (what people use to watch these).
+HEADERS = {"User-Agent": "VLC/3.0.20 LibVLC/3.0.20", "Accept": "*/*"}
 POPULAR = ["BBC", "CNN", "Al Jazeera", "France 24", "DW", "Euronews", "NASA",
            "Sky News", "Bloomberg", "Arirang", "NHK", "RT", "CGTN", "News", "Sports",
            "Movies", "Kids", "Music", "Documentary"]
@@ -90,10 +91,12 @@ def search(channels, query):
     return out
 
 
-def _probe(session, url, timeout, depth=0):
+def _probe(session, url, timeout, depth=0, note=None):
     """One attempt. True = plays, False = definitely dead, None = couldn't tell."""
     with session.get(url, timeout=timeout, stream=True) as r:
         code = r.status_code
+        if note is not None:
+            note.append(f"HTTP {code}, Content-Type: {r.headers.get('Content-Type', '-')}, final URL: {r.url}")
         if code in (404, 410):
             return False
         if code not in (200, 206):
@@ -115,10 +118,10 @@ def _probe(session, url, timeout, depth=0):
                         # master playlist: make sure its first variant actually answers
                         for nxt in lines[i + 1:]:
                             if nxt and not nxt.startswith("#"):
-                                return _probe(session, urljoin(r.url, nxt), timeout, depth + 1)
+                                return _probe(session, urljoin(r.url, nxt), timeout, depth + 1, note)
                         break
             return True
-        if ctype.startswith("text/html") or head[:1] == b"<":
+        if head[:1] == b"<" or (ctype.startswith("text/html") and head[:1].isalpha()):
             return False  # a web page / block page, not a stream
         return True
 
@@ -203,6 +206,7 @@ def build_parser():
                    help="add a Windows Firewall rule for --port (asks for administrator permission)")
     p.add_argument("--update", action="store_true", help="check for a new version and install it")
     p.add_argument("--check-update", action="store_true", help="only check whether a new version exists")
+    p.add_argument("--check", metavar="URL", help="test one stream URL and explain the result")
     p.add_argument("--auto-save", action="store_true", help="save without asking")
     p.add_argument("--popular-channels", action="store_true", help="show example searches")
     p.add_argument("--version", action="version", version=__version__)
@@ -214,6 +218,16 @@ def main(argv=None):
     args = build_parser().parse_args(argv)
     if args.popular_channels:
         print("Popular searches:\n  " + "\n  ".join(POPULAR))
+        return 0
+
+    if args.check:
+        note = []
+        try:
+            res = _probe(make_session(), args.check, (10, 20), note=note)
+        except requests.RequestException as e:
+            res, _ = None, note.append(f"error: {e}")
+        print("\n".join(note))
+        print({True: "RESULT: plays", False: "RESULT: dead", None: "RESULT: could not tell"}[res])
         return 0
 
     if args.update or args.check_update:

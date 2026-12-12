@@ -209,6 +209,13 @@ class Store:
                                 [(st, now, url) for url, st in updates])
             self.db.commit()
 
+    def clear_dead(self, urls):
+        """Inconclusive re-test: a channel marked dead earlier goes back to untested."""
+        with self.lock:
+            self.db.executemany("UPDATE channels SET status='unknown', checked=? WHERE url=? AND status='dead'",
+                                [(time.time(), u) for u in urls])
+            self.db.commit()
+
     def enabled_epgs(self):
         from . import xtream
         out = []
