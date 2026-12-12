@@ -115,3 +115,10 @@ def test_stream_check_is_conservative():
         assert test_stream(s, base + "/busy") is None  # rate limited: not proof it is dead
     finally:
         srv.shutdown()
+
+
+def test_relaunch_args_keep_port_and_hide_console():
+    from iptv_scraper.web import relaunch_args
+    assert relaunch_args(["--port", "9000", "--host", "0.0.0.0"], 8766) == ["--host", "0.0.0.0", "--port", "8766", "--background"]
+    assert relaunch_args(["--update"], 8765) == ["--port", "8765", "--background"]
+    assert relaunch_args(["--background", "--port=1"], 8765) == ["--background", "--port", "8765"]

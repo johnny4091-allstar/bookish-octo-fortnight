@@ -202,6 +202,7 @@ class Controller:
         self.remote_now = False
         self.cli_override = False
         self.quitting = False
+        self.relaunch = False
 
     def public(self):
         st = settings.load()
@@ -239,9 +240,47 @@ class Controller:
                 self.httpd.shutdown()
         threading.Thread(target=go, daemon=True).start()
 
+    def restart_app(self):
+        """Stop serving, then start the (just updated) exe again; see serve()."""
+        self.relaunch = True
+        self._restart_soon()
+
     def quit(self):
         self.quitting = True
         self._restart_soon()
+
+
+def relaunch_args(argv, port):
+    """Arguments for the restarted app: same options, same port, no browser pop-up."""
+    out, skip = [], False
+    for a in argv:
+        if skip:
+            skip = False
+        elif a == "--port":
+            skip = True
+        elif not a.startswith("--port=") and a not in ("--update", "--check-update"):
+            out.append(a)
+    out += ["--port", str(port)]
+    if "--background" not in out:
+        out.append("--background")
+    return out
+
+
+def relaunch():
+    """Start a fresh copy of this exe, detached from this process."""
+    import subprocess
+    env = dict(os.environ)
+    env.pop("_MEIPASS2", None)
+    env["PYINSTALLER_RESET_ENVIRONMENT"] = "1"  # new copy unpacks itself instead of borrowing ours
+    flags = 0
+    if sys.platform == "win32":
+        flags = 0x00000008 | 0x00000200 | 0x08000000  # DETACHED_PROCESS | NEW_PROCESS_GROUP | NO_WINDOW
+    subprocess.Popen([sys.executable] + relaunch_args(sys.argv[1:], _CURRENT_PORT[0]),
+                     env=env, creationflags=flags, close_fds=True,
+                     stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+_CURRENT_PORT = [8765]
 
 
 def make_handler(store, jobs, password=None, ctl=None):
@@ -439,7 +478,11 @@ def make_handler(store, jobs, password=None, ctl=None):
                     return self._json({"message": "Updating in place only works for the Windows .exe."})
                 info = updater.check()
                 msg = updater.apply_update(info, sys.executable)
-                return self._json({"message": msg})
+                done = msg.startswith("Updated")
+                if done and ctl:
+                    msg = f"Updated to {info['latest']}. Restarting..."
+                    ctl.restart_app()
+                return self._json({"message": msg, "restarting": bool(done and ctl)})
             if ctl and path == "/api/settings":
                 res = ctl.update(body)
                 return self._json(res, 400 if "error" in res else 200)
@@ -503,6 +546,7 @@ def serve(port=None, open_browser=None, store=None, host=None, password=None, ba
         httpd.daemon_threads = True
         ctl.httpd, ctl.port, ctl.remote_now = httpd, httpd.server_address[1], remote
         ctl.cli_override = cli_remote
+        _CURRENT_PORT[0] = ctl.port
         if first and store.stats()["total"] == 0:  # first run: fetch channels without waiting for a click
             jobs.start("refresh", refresh_job(store))
         url = f"http://127.0.0.1:{ctl.port}/"
@@ -526,5 +570,8 @@ def serve(port=None, open_browser=None, store=None, host=None, password=None, ba
             ctl.quitting = True
         finally:
             httpd.server_close()
+        if ctl.relaunch:
+            relaunch()  # the port was just released, so the new copy gets the same address
+            return httpd
         if ctl.quitting:
             return httpd

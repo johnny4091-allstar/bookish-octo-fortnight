@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.3.3
+- Update from the web page, including from a phone: Install update downloads and checks the new version, restarts the app by itself and reloads the page. No need to go to the PC.
+
 ## 1.3.2
 - Stream testing identifies itself as VLC, since many providers refuse other clients. Channels wrongly marked dead earlier go back to untested when a re-test is inconclusive. HTML detection no longer relies on the Content-Type header alone.
 - New `iptv-scraper.exe --check URL` explains why one stream is reported dead or working.

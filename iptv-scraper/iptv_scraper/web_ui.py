@@ -279,8 +279,14 @@ async function checkUpdate(manual){const u=await api('/api/update');upd=u;const 
  else t.textContent=u.error&&manual?u.error:(u.latest?'You are on the latest version ('+u.current+').':(u.error||'Version '+u.current));
  if(manual&&!u.update_available)toast(u.error||'You are up to date.',u.error?'bad':'ok')}
 async function install(){if(!upd||!upd.can_install)return toast('Updating in place works in the Windows .exe only. Download the new version instead.','bad');
- if(!await ask('Install update?','The new version is downloaded and checked, then replaces this one. Restart the app afterwards.','Install'))return;
- toast('Downloading update...');const r=await api('/api/update/apply',{});toast(r.message||r.error,(r.message||'').startsWith('Updated')?'ok':'bad')}
+ if(!await ask('Install update?','The new version is downloaded and checked, then the app restarts by itself. This page reloads when it is back.','Install'))return;
+ toast('Downloading update... this can take a minute');const r=await api('/api/update/apply',{});
+ if(!r.restarting)return toast(r.message||r.error,'bad');
+ document.body.replaceChildren(Object.assign(el('div','Updating to v'+upd.latest+'... the app is restarting. This page reloads on its own.','empty'),{style:'padding-top:20vh'}));
+ const want=upd.latest;let tries=0;
+ const poll=async()=>{tries++;try{const u=await (await fetch('/api/settings',{cache:'no-store'})).json();if(u&&u.version===want)return location.reload()}catch(e){}
+  if(tries>60)document.body.replaceChildren(Object.assign(el('div','The app did not come back. Start iptv-scraper.exe on the PC, then reload this page.','empty'),{style:'padding-top:20vh'}));else setTimeout(poll,1500)};
+ setTimeout(poll,3000)}
 $('updbtn').onclick=install;$('doupd').onclick=install;$('chkupd').onclick=()=>checkUpdate(true);
 
 showTab((location.hash||'#channels').slice(1));load(true);loadSettings();checkUpdate(false);
