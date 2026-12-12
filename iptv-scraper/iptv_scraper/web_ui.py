@@ -110,7 +110,7 @@ dialog::backdrop{background:#0009}dialog h3{margin:0 0 8px}dialog .row{justify-c
    <p class="hint">Use the details from your own IPTV provider. The login is stored on this PC only, and playlists you export from an account contain it, so do not share them.</p></div>
   <div id="add-file" class="addpanel" hidden><div class="row grow"><input type="text" id="fname" placeholder="Name (optional)" style="max-width:240px"><input type="file" id="ffile" accept=".m3u,.m3u8,.txt,audio/x-mpegurl"><button id="addf" class="primary">Upload</button></div>
    <p class="hint">Channels from the file are added once. Upload it again after you change it.</p></div>
-  <div id="add-fc" class="addpanel" hidden><div class="row grow"><input type="text" id="fchost" placeholder="Server, e.g. 192.168.1.50" style="max-width:260px"><input type="text" id="fcfeed" placeholder="Feed name (optional)"><button id="addfc" class="primary">Add</button></div>
+  <div id="add-fc" class="addpanel" hidden><div class="row grow"><input type="text" id="fchost" placeholder="Server or playlist link, e.g. 192.168.1.50" style="max-width:260px"><input type="text" id="fcfeed" placeholder="Feed name (optional)"><button id="addfc" class="primary">Add</button></div>
    <p class="hint">Reads the playlist and guide from your own FastChannels install.</p></div>
  </div>
  <div class="card"><h2>Suggested sources</h2><p class="sub">Free channel lists run by other people. They can change or disappear, and some only work in their own country.</p>
@@ -219,7 +219,7 @@ function renderPresets(){const box=$('presets'),f=$('psearch').value.toLowerCase
 $('psearch').oninput=renderPresets;
 document.querySelectorAll('#addtype button').forEach(b=>b.onclick=()=>{document.querySelectorAll('#addtype button').forEach(x=>x.setAttribute('aria-pressed',x===b));['url','xtream','file','fc'].forEach(t=>$('add-'+t).hidden=t!==b.dataset.v)});
 $('addsrc').onclick=async()=>{const r=await api('/api/sources',{name:$('sname').value,url:$('surl').value});if(r.error)return toast(r.error,'bad');$('sname').value=$('surl').value='';toast('Source added. Click Refresh all to download it.','ok');load(true)};
-$('addfc').onclick=async()=>{const h=$('fchost').value.trim();if(!h)return toast('Enter the FastChannels server address.','bad');const r=await api('/api/sources',{name:'FastChannels '+h,fastchannels:h,feed:$('fcfeed').value});if(r.error)return toast(r.error,'bad');toast('FastChannels added. Click Refresh all.','ok');load(true)};
+$('addfc').onclick=async()=>{const h=$('fchost').value.trim();if(!h)return toast('Enter the FastChannels server address.','bad');const r=await api('/api/sources',{name:'FastChannels '+(h.replace(/^https?:\/\//,'').split('/')[0]),fastchannels:h,feed:$('fcfeed').value});if(r.error)return toast(r.error,'bad');toast('FastChannels added. Click Refresh all.','ok');load(true)};
 $('addx').onclick=async()=>{const b=$('addx');b.disabled=true;b.textContent='Checking...';
  const r=await api('/api/xtream',{name:$('xname').value,host:$('xhost').value,username:$('xuser').value.trim(),password:$('xpass').value,live:$('xlive').checked,movies:$('xmovies').checked});
  b.disabled=false;b.textContent='Test & save';if(r.error)return toast(r.error,'bad');

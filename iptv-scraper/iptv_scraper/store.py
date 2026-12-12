@@ -75,6 +75,8 @@ class Store:
                                  "(SELECT 1 FROM channels WHERE source_id=s.id)").fetchall():
             if DEAD_URL.match(r["url"]):
                 self.db.execute("DELETE FROM sources WHERE id=?", (r["id"],))
+        # an earlier version doubled the path when a full FastChannels playlist link was pasted
+        self.db.execute("UPDATE OR IGNORE sources SET url=substr(url,1,length(url)-4) WHERE url LIKE '%/m3u/m3u'")
         self.db.commit()
         if not self.db.execute("SELECT 1 FROM sources").fetchone():
             for n, u, e in DEFAULT_SOURCES:

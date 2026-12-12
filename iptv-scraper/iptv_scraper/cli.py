@@ -22,13 +22,29 @@ POPULAR = ["BBC", "CNN", "Al Jazeera", "France 24", "DW", "Euronews", "NASA",
 
 
 def fastchannels_urls(server, feed=None):
-    """Playlist and guide URLs for a FastChannels server (host[:port] or URL)."""
+    """Playlist and guide URLs for a FastChannels server.
+
+    Accepts a bare address (host[:port]), the server's web address, or a playlist
+    link copied from its Feeds page (.../feeds/default/m3u, .../m3u/gracenote).
+    """
+    server = server.strip()
     base = server if "://" in server else "http://" + server
-    base = base.rstrip("/")
-    if base.count(":") < 2 and not server.startswith("https"):
-        base += ":5523"  # FastChannels default port
-    prefix = f"{base}/feeds/{feed}" if feed else base
-    return f"{prefix}/m3u", (f"{prefix}/epg.xml" if feed else None)
+    scheme, rest = base.split("://", 1)
+    host, _, path = rest.partition("/")
+    path = path.strip("/")
+    if ":" not in host and scheme == "http":
+        host += ":5523"  # FastChannels default port
+    root = f"{scheme}://{host}"
+    segs = [x for x in path.split("/") if x]
+    if "m3u" in segs or (segs and segs[-1].lower().endswith((".m3u", ".m3u8"))):
+        # a ready-made playlist link: use it exactly as given
+        i = segs.index("m3u") if "m3u" in segs else len(segs) - 1
+        epg = f"{root}/{'/'.join(segs[:i])}/epg.xml" if i else f"{root}/epg.xml"
+        return f"{root}/{'/'.join(segs)}", epg
+    if segs[:1] == ["feeds"] and len(segs) >= 2:
+        feed = segs[1]
+    prefix = f"{root}/feeds/{feed}" if feed else root
+    return f"{prefix}/m3u", (f"{prefix}/epg.xml" if feed else f"{root}/epg.xml")
 
 
 def firewall_args(port, name="IPTV Scraper"):
