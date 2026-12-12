@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.3.7
+- Playlist links for IPTV apps: Settings shows ready-to-paste links (all channels, working only, sports, live TV) that carry their own secret key, so IPTV apps can load the playlist without the app password. The key opens the playlist only, and "Make a new key" revokes old links. "Copy playlist link" on the Channels tab includes the key too.
+
 ## 1.3.6
 - Sources tab: "Add free sports lists" adds the Samsung TV Plus, Plex, Tubi and Pluto TV lists (free sports channels including beIN SPORTS XTRA) and switches to the new Sports filter.
 - Channels tab: new Sports choice in the type filter; Test and Export follow it.

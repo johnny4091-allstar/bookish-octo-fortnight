@@ -129,6 +129,7 @@ dialog::backdrop{background:#0009}dialog h3{margin:0 0 8px}dialog .row{justify-c
  <div class="card"><h2>Startup</h2>
   <div class="setting"><div><b>Start with Windows</b><small id="auto-hint">Runs quietly in the background when you sign in.</small></div><label class="sw"><input type="checkbox" id="autostart"><i></i></label></div>
   <div class="setting"><div><b>Open the browser on start</b><small>Turn off if you only use it from other devices.</small></div><label class="sw"><input type="checkbox" id="openbrowser"><i></i></label></div></div>
+ <div class="card"><h2>Playlist links for IPTV apps</h2><p class="sub">Paste one of these into an IPTV app (TiviMate, IPTV Smarters, VLC, Kodi and similar). The link carries its own secret key, so the app does not need your password. Anyone with the link can read the playlist, which contains your provider logins, so keep it private.</p><div id="plinks"></div><div class="row"><button id="newkey">Make a new key</button></div><p class="hint">A new key stops every link you pasted before. If this page was opened as 127.0.0.1, turn on remote access above so the links use your PC's network address.</p></div>
  <div class="card"><h2>Updates</h2><p class="sub" id="upd-text">Checking...</p><div class="row"><button id="chkupd">Check for updates</button><button id="doupd" class="primary" hidden>Install update</button></div></div>
  <div class="card"><h2>About</h2><p class="sub" id="about">IPTV Scraper</p><div class="row"><button id="quit" class="danger">Quit IPTV Scraper</button></div>
   <p class="hint">Use only streams you have the right to watch. Playlist contents come from third parties.</p></div>
@@ -179,7 +180,7 @@ document.addEventListener('keydown',e=>{const t=e.target.tagName;if((e.key==='/'
 $('test').onclick=async()=>{const r=await api('/api/test',{q:$('q').value,group:$('group').value,status:statusVal,kind:kindVal,limit:+$('limit').value});if(r.error)toast(r.error,'bad');else if(!r.started)toast('Another task is already running.');else wasRunning=true;load(false)};
 $('stop').onclick=async()=>{await api('/api/cancel',{});load(false)};
 $('dl').onclick=()=>{location.href='/export.m3u?'+qs()};
-$('copy').onclick=()=>copy(location.origin+'/export.m3u?'+qs(),'Playlist link');
+$('copy').onclick=()=>copy(playlistBase()+'/export.m3u?'+qs()+'&key='+encodeURIComponent((cfg||{}).playlist_key||''),'Playlist link');
 
 /* ---- sources ---- */
 function renderSources(list){const box=$('sources');box.replaceChildren();
@@ -253,8 +254,15 @@ async function load(relist){
 
 /* ---- settings ---- */
 let cfg=null;
+function playlistBase(){return cfg&&cfg.remote_now&&cfg.addresses&&cfg.addresses.length?'http://'+cfg.addresses[0]+':'+cfg.port:location.origin}
+function renderLinks(){const box=$('plinks');if(!box||!cfg)return;box.replaceChildren();
+ [['All channels',''],['Working channels only','status=ok'],['Sports','kind=sports'],['Live TV only','kind=live']].forEach(([label,extra])=>{
+  const url=playlistBase()+'/export.m3u?'+(extra?extra+'&':'')+'key='+encodeURIComponent(cfg.playlist_key||'');
+  const r=el('div',null,'row grow'),i=el('input');i.type='text';i.readOnly=true;i.value=url;i.setAttribute('aria-label',label+' playlist link');i.style.maxWidth='420px';
+  const b=el('button','Copy');b.onclick=()=>copy(url,label+' link');r.append(el('b',label),i,b);box.append(r)})}
+$('newkey').onclick=async()=>{if(!await ask('Make a new key?','Links you already pasted into IPTV apps stop working and need the new link.','Make new key'))return;const r=await api('/api/settings/playlist-key',{});if(r.error)return toast(r.error,'bad');cfg.playlist_key=r.playlist_key;renderLinks();toast('New key made. Copy the new links.','ok')};
 async function loadSettings(){const s=await api('/api/settings');if(s.error)return;cfg=s;
- $('remote').checked=s.remote;$('openbrowser').checked=s.open_browser;
+ renderLinks();$('remote').checked=s.remote;$('openbrowser').checked=s.open_browser;
  $('remote-state').textContent=s.remote_now?'On: other devices can connect (password required).':'Off: only this PC can open the app.';
  if(s.cli_override)$('remote-state').textContent+=' (this run was started with a command-line override)';
  const a=$('addrs');a.replaceChildren();a.style.display=s.remote_now&&s.addresses.length?'block':'none';

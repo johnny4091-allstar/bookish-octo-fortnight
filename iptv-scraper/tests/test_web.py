@@ -331,3 +331,42 @@ def test_sports_filter(tmp_path):
                               Channel("Cooking Show", "http://a/3"), Channel("Local News", "http://a/4", "Sports Talk")])
     names = sorted(r["name"] for r in st.query(kind="sports")[0])
     assert names == ["Local News", "NFL Channel", "beIN SPORTS XTRA"]
+
+
+def test_playlist_key_allows_export_without_password():
+    import base64, json, threading, urllib.error, urllib.request
+    from http.server import ThreadingHTTPServer
+    from iptv_scraper import settings
+    from iptv_scraper.store import Store
+    from iptv_scraper.web import Controller, Jobs, make_handler
+
+    st = settings.load()
+    settings.set_password(st, "hunter2hunter2")
+    settings.save(st)
+    key = settings.playlist_key()
+    store = Store()
+    httpd = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(
+        store, Jobs(), lambda g: settings.check_password(settings.load(), g), Controller()))
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{httpd.server_port}"
+
+    def get(path, auth=None):
+        req = urllib.request.Request(base + path)
+        if auth:
+            req.add_header("Authorization", "Basic " + base64.b64encode(f"u:{auth}".encode()).decode())
+        try:
+            with urllib.request.urlopen(req) as r:
+                return r.status
+        except urllib.error.HTTPError as e:
+            return e.code
+
+    try:
+        assert get("/export.m3u") == 401
+        assert get("/export.m3u?key=wrong") == 401
+        assert get("/export.m3u?key=" + key) == 200
+        assert get("/api/state?key=" + key) == 401  # the key opens the playlist only
+        assert get("/api/state", "hunter2hunter2") == 200
+        assert settings.playlist_key(new=True) != key
+        assert get("/export.m3u?key=" + key) == 401
+    finally:
+        httpd.shutdown()
