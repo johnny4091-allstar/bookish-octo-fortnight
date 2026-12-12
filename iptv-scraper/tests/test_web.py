@@ -94,13 +94,14 @@ def test_defaults_and_presets():
     store = Store(os.path.join(tempfile.mkdtemp(), "p.db"))
     assert {s["name"][:8] for s in store.sources()} == {"iptv-org", "Free-TV "}
     pre = store.presets()
-    assert [p["added"] for p in pre] == [True, False, False, False]  # Free-TV is already a default
+    assert pre[0]["added"] and not pre[1]["added"] and len(pre) > 20  # Free-TV is already a default
+    assert all(p["url"].startswith("https://") and p["group"] for p in pre) and len({p["url"] for p in pre}) == len(pre)
     app = start(web.make_handler(store, web.Jobs()))
     base = f"http://127.0.0.1:{app.server_address[1]}"
     r = requests.post(base + "/api/sources", json={"name": pre[1]["name"], "url": pre[1]["url"], "epg": pre[1]["epg"]})
     assert "id" in r.json()
     st = requests.get(base + "/api/state").json()
-    assert [p["added"] for p in st["presets"]] == [True, True, False, False]
+    assert [p["added"] for p in st["presets"]][:3] == [True, True, False]
     assert [s for s in st["sources"] if s["url"] == pre[1]["url"]][0]["epg"] == pre[1]["epg"]
 
 

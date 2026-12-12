@@ -3,6 +3,7 @@ import base64
 import hmac
 import json
 import re
+import sys
 import time
 import threading
 import webbrowser
@@ -15,6 +16,7 @@ import requests
 from .cli import WORKERS, fastchannels_urls, make_session, test_stream
 from .m3u import Channel, parse_m3u
 from .store import Store
+from . import updater
 from .web_ui import PAGE
 
 MAX_TEST = 5000
@@ -209,6 +211,9 @@ def make_handler(store, jobs, password=None):
                 return self._json({"sources": store.sources(), "groups": store.groups(),
                                    "stats": store.stats(), "job": jobs.snapshot(),
                                    "presets": store.presets()})
+            if u.path == "/api/update":
+                info = updater.cached() or updater.check()
+                return self._json(dict(info, can_install=updater.can_self_update()))
             if u.path == "/api/channels":
                 q, g, st = self._params(u.query)
                 p = parse_qs(u.query)
@@ -264,6 +269,12 @@ def make_handler(store, jobs, password=None):
                 run = test_job(store, str(body.get("q", "")), str(body.get("group", "")),
                                str(body.get("status", "")), limit, ids)
                 return self._json({"started": jobs.start("test", run)})
+            if path == "/api/update/apply":
+                if not updater.can_self_update():
+                    return self._json({"message": "Updating in place only works for the Windows .exe."})
+                info = updater.check()
+                msg = updater.apply_update(info, sys.executable)
+                return self._json({"message": msg})
             if path == "/api/cancel":
                 jobs.cancel.set()
                 return self._json({"ok": True})
@@ -289,6 +300,8 @@ def serve(port=8765, open_browser=True, store=None, host="127.0.0.1", password=N
     httpd.daemon_threads = True
     if store.stats()["total"] == 0:  # first run: fetch channels without waiting for a click
         jobs.start("refresh", refresh_job(store))
+    updater.cleanup_old()
+    updater.background_check()
     port = httpd.server_address[1]
     url = f"http://127.0.0.1:{port}/"
     print(f"IPTV Scraper is running at {url}\nClose this window to quit.")

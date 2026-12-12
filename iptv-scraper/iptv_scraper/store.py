@@ -23,14 +23,27 @@ DEFAULT_SOURCES = [
     ("Free-TV (curated free channels)", "https://raw.githubusercontent.com/Free-TV/IPTV/master/playlist.m3u8", None),
 ]
 
-# One-click suggestions in the web app. Community-run lists of free ad-supported (FAST) channels.
-# These are third-party sites that can change or disappear; not enabled until the user adds them.
-PRESETS = [
-    ("Free-TV (curated free channels)", "https://raw.githubusercontent.com/Free-TV/IPTV/master/playlist.m3u8", None),
-    ("Pluto TV (US) - community list", "https://i.mjh.nz/PlutoTV/us.m3u8", "https://i.mjh.nz/PlutoTV/us.xml.gz"),
-    ("Samsung TV Plus (US) - community list", "https://i.mjh.nz/SamsungTVPlus/us.m3u8", "https://i.mjh.nz/SamsungTVPlus/us.xml.gz"),
-    ("Plex free channels (US) - community list", "https://i.mjh.nz/Plex/us.m3u8", "https://i.mjh.nz/Plex/us.xml.gz"),
-]
+def _mjh(service, label, regions):
+    """i.mjh.nz community lists of free ad-supported (FAST) channels, one per region."""
+    return [(label, f"{label} ({r.upper()})", f"https://i.mjh.nz/{service}/{r}.m3u8",
+             f"https://i.mjh.nz/{service}/{r}.xml.gz") for r in regions]
+
+
+# One-click suggestions in the web app: (group, name, playlist URL, guide URL or None).
+# Third-party lists that can change or disappear; none are enabled until the user adds them.
+PRESETS = (
+    [("Curated free TV", "Free-TV (curated free channels)",
+      "https://raw.githubusercontent.com/Free-TV/IPTV/master/playlist.m3u8", None),
+     ("Curated free TV", "Free-TV USA", "https://raw.githubusercontent.com/Free-TV/IPTV/master/playlists/playlist_usa.m3u8", None),
+     ("Curated free TV", "Free-TV UK", "https://raw.githubusercontent.com/Free-TV/IPTV/master/playlists/playlist_uk.m3u8", None),
+     ("Curated free TV", "Open IPTV Italy", "https://raw.githubusercontent.com/xN1ckuz/OpenIPTVItaly/refs/heads/main/OpenIPTVItaly_No_EPG.m3u", None),
+     ("Curated free TV", "Nexonic (legal free channels)", "https://nexonic-technologies.github.io/nexonic-iptv/playlists/all.m3u", None)]
+    + _mjh("PlutoTV", "Pluto TV", ["us", "ca", "gb", "de", "fr", "es", "it", "mx", "br"])
+    + _mjh("SamsungTVPlus", "Samsung TV Plus", ["us", "ca", "gb", "de", "fr", "es", "it", "in", "kr"])
+    + _mjh("Plex", "Plex free channels", ["us", "ca", "gb", "au", "mx", "es", "fr"])
+    + _mjh("Roku", "Roku Channel", ["all"])
+    + _mjh("PBS", "PBS stations", ["all"])
+)
 
 
 def data_dir():
@@ -75,7 +88,7 @@ class Store:
 
     def presets(self):
         have = {r["url"] for r in self._q("SELECT url FROM sources")}
-        return [{"name": n, "url": u, "epg": e, "added": u in have} for n, u, e in PRESETS]
+        return [{"group": g, "name": n, "url": u, "epg": e, "added": u in have} for g, n, u, e in PRESETS]
 
     def delete_source(self, sid):
         self._q("DELETE FROM sources WHERE id=?", (sid,), True)

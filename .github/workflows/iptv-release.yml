@@ -1,0 +1,38 @@
+name: iptv-scraper release
+# Publish a release by pushing a tag like iptv-v1.1.0 (must match iptv_scraper/__init__.py).
+# The app's updater reads these releases.
+on:
+  push:
+    tags: ["iptv-v*"]
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: iptv-scraper
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Check tag matches version
+        shell: bash
+        run: |
+          v=$(python -c "import iptv_scraper; print(iptv_scraper.__version__)")
+          test "iptv-v$v" = "${GITHUB_REF_NAME}" || { echo "Tag ${GITHUB_REF_NAME} does not match version $v"; exit 1; }
+      - run: pip install -r requirements.txt pytest pyinstaller
+      - run: python -m pytest tests
+      - run: python -m PyInstaller --onefile --name iptv-scraper --console launcher.py
+      - name: Checksum
+        shell: bash
+        run: cd dist && sha256sum iptv-scraper.exe | awk '{print $1"  iptv-scraper.exe"}' > iptv-scraper.exe.sha256
+      - name: Publish
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "${GITHUB_REF_NAME}" dist/iptv-scraper.exe dist/iptv-scraper.exe.sha256 \
+            --title "IPTV Scraper ${GITHUB_REF_NAME#iptv-v}" \
+            --notes "Windows build. Existing installs can update by running iptv-scraper.exe --update"

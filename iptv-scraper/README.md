@@ -39,6 +39,12 @@ It refuses to start on a network address without a password. Sign in with any us
 
 The password protects everything, including the playlist link. VLC and Kodi can use `http://user:password@host:8765/export.m3u?status=ok`.
 
+## Updating
+
+The web page shows an **Update** button when a newer release exists, and `iptv-scraper.exe --update` does the same from the command line (`--check-update` only checks). The new exe is downloaded, checked against its published SHA-256, and swapped in; restart the app afterwards. The old exe stays next to it as `iptv-scraper.exe.old` until the next start.
+
+Releases come from tags named `iptv-vX.Y.Z` (for example `git tag iptv-v1.1.0 && git push origin iptv-v1.1.0`); the version must match `iptv_scraper/__init__.py`. If the GitHub repository is private, set the `IPTV_UPDATE_TOKEN` environment variable to a token that can read it.
+
 ## Command line
 
 ```bat

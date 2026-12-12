@@ -39,3 +39,43 @@ def test_firewall_command():
     from iptv_scraper.cli import firewall_args
     a = firewall_args(8765)
     assert 'name="IPTV Scraper"' in a and "localport=8765" in a and "profile=any" in a
+
+
+def test_updater_flow(tmp_path):
+    import hashlib, threading, json
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    from iptv_scraper import updater
+    assert updater.parse_version("iptv-v1.2.10") == (1, 2, 10) and updater.parse_version("x") is None
+    exe = b"NEWEXE" * 1000
+
+    class H(BaseHTTPRequestHandler):
+        def log_message(self, *a): pass
+        def do_GET(self):
+            base = f"http://127.0.0.1:{self.server.server_address[1]}"
+            if self.path.startswith("/repos/o/r/releases"):
+                body = json.dumps([
+                    {"tag_name": "other-v9.0.0", "assets": []},
+                    {"tag_name": "iptv-v1.5.0", "draft": False, "prerelease": False, "body": "notes",
+                     "assets": [{"name": "iptv-scraper.exe", "url": base + "/exe"},
+                                {"name": "iptv-scraper.exe.sha256", "url": base + "/sha"}]}]).encode()
+            elif self.path == "/exe":
+                body = exe
+            elif self.path == "/sha":
+                body = (hashlib.sha256(exe).hexdigest() + "  iptv-scraper.exe\n").encode() if not getattr(self.server, "bad", False) else b"0" * 64
+            else:
+                self.send_response(404); self.end_headers(); return
+            self.send_response(200); self.end_headers(); self.wfile.write(body)
+
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), H)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    api = f"http://127.0.0.1:{srv.server_address[1]}"
+    info = updater.check(api, "o/r", current="1.1.0")
+    assert info["update_available"] and info["latest"] == "1.5.0"
+    assert not updater.check(api, "o/r", current="1.5.0")["update_available"]
+    target = tmp_path / "iptv-scraper.exe"; target.write_bytes(b"OLD")
+    srv.bad = True  # wrong checksum must leave the old exe untouched
+    assert "checksum" in updater.apply_update(info, str(target)) and target.read_bytes() == b"OLD"
+    assert not (tmp_path / "iptv-scraper.exe.new").exists()
+    srv.bad = False
+    assert updater.apply_update(info, str(target)).startswith("Updated to 1.5.0")
+    assert target.read_bytes() == exe and (tmp_path / "iptv-scraper.exe.old").read_bytes() == b"OLD"

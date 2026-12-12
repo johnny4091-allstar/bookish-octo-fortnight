@@ -160,6 +160,8 @@ def build_parser():
     p.add_argument("--password", help="password for remote access (or set IPTV_PASSWORD)")
     p.add_argument("--open-firewall", action="store_true",
                    help="add a Windows Firewall rule for --port (asks for administrator permission)")
+    p.add_argument("--update", action="store_true", help="check for a new version and install it")
+    p.add_argument("--check-update", action="store_true", help="only check whether a new version exists")
     p.add_argument("--auto-save", action="store_true", help="save without asking")
     p.add_argument("--popular-channels", action="store_true", help="show example searches")
     p.add_argument("--version", action="version", version=__version__)
@@ -172,6 +174,26 @@ def main(argv=None):
     if args.popular_channels:
         print("Popular searches:\n  " + "\n  ".join(POPULAR))
         return 0
+
+    if args.update or args.check_update:
+        from . import updater
+        info = updater.check()
+        print(f"Installed: {info['current']}   Latest: {info['latest'] or 'unknown'}")
+        if info["error"]:
+            print(info["error"])
+            return 1
+        if not info["update_available"]:
+            print("You are up to date.")
+            return 0
+        if args.check_update:
+            print("A newer version is available. Run with --update to install it.")
+            return 0
+        if not updater.can_self_update():
+            print("Self-update only works for the Windows .exe. Download the new version instead.")
+            return 1
+        msg = updater.apply_update(info, sys.executable)
+        print(msg)
+        return 0 if msg.startswith("Updated") else 1
 
     if args.open_firewall:
         return open_firewall(args.port)

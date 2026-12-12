@@ -18,7 +18,7 @@ img.l{width:28px;height:28px;object-fit:contain;vertical-align:middle;margin-rig
 #bar{height:6px;background:var(--line);border-radius:3px;overflow:hidden;margin-top:8px}#bar i{display:block;height:100%;width:0;background:var(--acc)}
 .mut{color:var(--mut)}.err{color:var(--bad)}small{color:var(--mut)}
 </style></head><body>
-<header><h1>IPTV Scraper</h1><span id="stats"></span></header>
+<header><h1>IPTV Scraper</h1><span id="stats"></span><span id="upd" style="margin-left:auto"></span></header>
 <main>
 <div class="card"><h2>Sources</h2><div id="sources"></div>
  <div id="presets" class="row" style="margin-top:8px"></div>
@@ -66,10 +66,14 @@ async function list(reset){if(reset){offset=0;$('rows').replaceChildren()}
  const r=await api('/api/channels?'+qs()+'&offset='+offset+'&limit=200');total=r.total;addRows(r.rows);offset+=r.rows.length;
  $('count').textContent=total.toLocaleString()+' matching';$('more').hidden=offset>=total;
  if(!total&&reset){const tr=el('tr'),td=el('td','No channels. Click "Refresh sources" to download playlists.','mut');td.colSpan=4;tr.append(td);$('rows').append(tr)}}
-function renderPresets(list){const box=$('presets');box.replaceChildren();const todo=list.filter(p=>!p.added);
- if(!todo.length)return;box.append(el('span','Suggested:','mut'));
- todo.forEach(p=>{const b=el('button','+ '+p.name);b.title='Third-party community list: '+p.url;
-  b.onclick=async()=>{await api('/api/sources',{name:p.name,url:p.url,epg:p.epg});await api('/api/refresh',{});load(true)};box.append(b)})}
+function renderPresets(list){const box=$('presets');const open=box.querySelector('details')?.open;box.replaceChildren();
+ const todo=list.filter(p=>!p.added);if(!todo.length)return;
+ const d=el('details');d.open=!!open;d.style.width='100%';d.append(el('summary','Suggested sources ('+todo.length+')'));
+ const groups={};todo.forEach(p=>(groups[p.group]=groups[p.group]||[]).push(p));
+ Object.keys(groups).forEach(g=>{const r=el('div',null,'row');r.style.margin='8px 0';r.append(el('span',g+':','mut'));
+  groups[g].forEach(p=>{const b=el('button','+ '+p.name);b.title='Third-party list: '+p.url;
+   b.onclick=async()=>{await api('/api/sources',{name:p.name,url:p.url,epg:p.epg});await api('/api/refresh',{});load(true)};r.append(b)});d.append(r)});
+ d.append(el('small','Pluto, Samsung, Plex and Roku lists come from the community site i.mjh.nz; regional lists may only play in that country.'));box.append(d)}
 async function load(relist){const s=await api('/api/state');renderSources(s.sources);renderPresets(s.presets);
  $('stats').textContent=`${s.stats.total.toLocaleString()} channels · ${s.stats.ok} working · ${s.stats.dead} dead`;
  const g=$('group'),cur=g.value;g.replaceChildren(new Option('All groups',''));s.groups.forEach(x=>g.append(new Option(x,x)));g.value=cur;
@@ -87,6 +91,11 @@ $('test').onclick=async()=>{await api('/api/test',{q:$('q').value,group:$('group
 $('cancel').onclick=async()=>{await api('/api/cancel',{});load(false)};
 $('dl').onclick=()=>{location.href='/export.m3u?'+qs()};
 $('copy').onclick=async()=>{const u=location.origin+'/export.m3u?'+qs();try{await navigator.clipboard.writeText(u);$('msg').textContent='Copied: '+u}catch(e){prompt('Playlist URL',u)}};
-load(true);
+async function checkUpdate(){try{const u=await api('/api/update');const b=$('upd');b.replaceChildren();
+ b.append(el('small','v'+u.current+' '));
+ if(u.update_available){const x=el('button','Update to v'+u.latest,'p');x.disabled=!u.can_install;
+  x.title=u.can_install?(u.notes||''):'Download the new .exe manually';
+  x.onclick=async()=>{x.disabled=true;x.textContent='Updating...';const r=await api('/api/update/apply',{});alert(r.message);x.textContent=r.message.startsWith('Updated')?'Restart the app':'Update'};b.append(x)}}catch(e){}}
+load(true);checkUpdate();
 </script></body></html>
 """
