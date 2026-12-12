@@ -168,7 +168,8 @@ def make_handler(store, jobs):
                 return self._send(200, PAGE, "text/html; charset=utf-8")
             if u.path == "/api/state":
                 return self._json({"sources": store.sources(), "groups": store.groups(),
-                                   "stats": store.stats(), "job": jobs.snapshot()})
+                                   "stats": store.stats(), "job": jobs.snapshot(),
+                                   "presets": store.presets()})
             if u.path == "/api/channels":
                 q, g, st = self._params(u.query)
                 p = parse_qs(u.query)
@@ -202,6 +203,8 @@ def make_handler(store, jobs):
                                                  str(body.get("feed", "")).strip() or None)
                 if not re.match(r"https?://", url):
                     return self._json({"error": "URL must start with http:// or https://"}, 400)
+                if body.get("epg") and re.match(r"https?://", str(body["epg"])):
+                    epg = str(body["epg"])
                 name = str(body.get("name", "")).strip() or url
                 return self._json({"id": store.add_source(name[:100], url, epg)})
             m = re.fullmatch(r"/api/sources/(\d+)/(delete|enable|disable)", path)

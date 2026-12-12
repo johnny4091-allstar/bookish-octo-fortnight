@@ -18,7 +18,19 @@ CREATE INDEX IF NOT EXISTS ch_name ON channels(name);
 CREATE INDEX IF NOT EXISTS ch_status ON channels(status);
 """
 
-DEFAULT_SOURCES = [("iptv-org (all channels)", "https://iptv-org.github.io/iptv/index.m3u", None)]
+DEFAULT_SOURCES = [
+    ("iptv-org (all channels)", "https://iptv-org.github.io/iptv/index.m3u", None),
+    ("Free-TV (curated free channels)", "https://raw.githubusercontent.com/Free-TV/IPTV/master/playlist.m3u8", None),
+]
+
+# One-click suggestions in the web app. Community-run lists of free ad-supported (FAST) channels.
+# These are third-party sites that can change or disappear; not enabled until the user adds them.
+PRESETS = [
+    ("Free-TV (curated free channels)", "https://raw.githubusercontent.com/Free-TV/IPTV/master/playlist.m3u8", None),
+    ("Pluto TV (US) - community list", "https://i.mjh.nz/PlutoTV/us.m3u8", "https://i.mjh.nz/PlutoTV/us.xml.gz"),
+    ("Samsung TV Plus (US) - community list", "https://i.mjh.nz/SamsungTVPlus/us.m3u8", "https://i.mjh.nz/SamsungTVPlus/us.xml.gz"),
+    ("Plex free channels (US) - community list", "https://i.mjh.nz/Plex/us.m3u8", "https://i.mjh.nz/Plex/us.xml.gz"),
+]
 
 
 def data_dir():
@@ -60,6 +72,10 @@ class Store:
             d["count"] = self._q("SELECT COUNT(*) c FROM channels WHERE source_id=?", (r["id"],))[0]["c"]
             out.append(d)
         return out
+
+    def presets(self):
+        have = {r["url"] for r in self._q("SELECT url FROM sources")}
+        return [{"name": n, "url": u, "epg": e, "added": u in have} for n, u, e in PRESETS]
 
     def delete_source(self, sid):
         self._q("DELETE FROM sources WHERE id=?", (sid,), True)

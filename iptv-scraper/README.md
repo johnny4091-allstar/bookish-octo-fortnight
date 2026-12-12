@@ -21,7 +21,7 @@ Double-click `iptv-scraper.exe` (or run it with no options). It starts a local s
 3. **Test matching channels** checks the matching streams in parallel (up to the number you set). Results are stored, so you only test once.
 4. **Download M3U** saves the current search, or **Copy playlist URL** gives a link for VLC/Kodi that stays live while the app runs. Set status to "Working" to export tested links only.
 
-Add your own playlist URLs or a FastChannels server under Sources. The server only accepts requests addressed to localhost. Close the console window to quit.
+New installs start with iptv-org and Free-TV. Under Sources, **Suggested** buttons add community-run lists of free ad-supported channels (Pluto TV, Samsung TV Plus, Plex from i.mjh.nz). Those are third-party sites that can change or disappear. Add your own playlist URLs or a FastChannels server under Sources. The server only accepts requests addressed to localhost. Close the console window to quit.
 
 ## Command line
 

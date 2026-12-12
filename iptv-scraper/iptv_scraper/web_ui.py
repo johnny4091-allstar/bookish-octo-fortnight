@@ -21,6 +21,7 @@ img.l{width:28px;height:28px;object-fit:contain;vertical-align:middle;margin-rig
 <header><h1>IPTV Scraper</h1><span id="stats"></span></header>
 <main>
 <div class="card"><h2>Sources</h2><div id="sources"></div>
+ <div id="presets" class="row" style="margin-top:8px"></div>
  <div class="row" style="margin-top:10px">
   <input type="text" id="sname" placeholder="Name (optional)"><input type="text" id="surl" placeholder="Playlist URL (.m3u)" style="flex:1">
   <button id="addsrc">Add source</button></div>
@@ -65,7 +66,11 @@ async function list(reset){if(reset){offset=0;$('rows').replaceChildren()}
  const r=await api('/api/channels?'+qs()+'&offset='+offset+'&limit=200');total=r.total;addRows(r.rows);offset+=r.rows.length;
  $('count').textContent=total.toLocaleString()+' matching';$('more').hidden=offset>=total;
  if(!total&&reset){const tr=el('tr'),td=el('td','No channels. Click "Refresh sources" to download playlists.','mut');td.colSpan=4;tr.append(td);$('rows').append(tr)}}
-async function load(relist){const s=await api('/api/state');renderSources(s.sources);
+function renderPresets(list){const box=$('presets');box.replaceChildren();const todo=list.filter(p=>!p.added);
+ if(!todo.length)return;box.append(el('span','Suggested:','mut'));
+ todo.forEach(p=>{const b=el('button','+ '+p.name);b.title='Third-party community list: '+p.url;
+  b.onclick=async()=>{await api('/api/sources',{name:p.name,url:p.url,epg:p.epg});await api('/api/refresh',{});load(true)};box.append(b)})}
+async function load(relist){const s=await api('/api/state');renderSources(s.sources);renderPresets(s.presets);
  $('stats').textContent=`${s.stats.total.toLocaleString()} channels · ${s.stats.ok} working · ${s.stats.dead} dead`;
  const g=$('group'),cur=g.value;g.replaceChildren(new Option('All groups',''));s.groups.forEach(x=>g.append(new Option(x,x)));g.value=cur;
  const j=s.job;$('bar').hidden=!j.running&&!wasRunning;$('bar').firstElementChild.style.width=(j.total?100*j.done/j.total:0)+'%';
