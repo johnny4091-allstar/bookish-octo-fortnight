@@ -25,3 +25,11 @@ def test_roundtrip_and_names():
     write_m3u(p, ch)
     assert [c.url for c in parse_m3u(open(p, encoding="utf-8").read())] == [c.url for c in ch]
     assert safe_name('a:b/c?') == "a_b_c_"
+
+def test_fastchannels_urls_and_epg_header():
+    from iptv_scraper.cli import fastchannels_urls
+    assert fastchannels_urls("192.168.1.5") == ("http://192.168.1.5:5523/m3u", None)
+    assert fastchannels_urls("nas:8000", "news") == ("http://nas:8000/feeds/news/m3u", "http://nas:8000/feeds/news/epg.xml")
+    p = os.path.join(tempfile.mkdtemp(), "e.m3u")
+    write_m3u(p, parse_m3u(SAMPLE), epg_url="http://x/epg.xml")
+    assert open(p, encoding="utf-8").readline().strip() == '#EXTM3U url-tvg="http://x/epg.xml"'

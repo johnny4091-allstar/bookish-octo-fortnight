@@ -20,6 +20,16 @@ POPULAR = ["BBC", "CNN", "Al Jazeera", "France 24", "DW", "Euronews", "NASA",
            "Movies", "Kids", "Music", "Documentary"]
 
 
+def fastchannels_urls(server, feed=None):
+    """Playlist and guide URLs for a FastChannels server (host[:port] or URL)."""
+    base = server if "://" in server else "http://" + server
+    base = base.rstrip("/")
+    if base.count(":") < 2 and not server.startswith("https"):
+        base += ":5523"  # FastChannels default port
+    prefix = f"{base}/feeds/{feed}" if feed else base
+    return f"{prefix}/m3u", (f"{prefix}/epg.xml" if feed else None)
+
+
 def make_session():
     s = requests.Session()
     s.headers.update(HEADERS)
@@ -54,7 +64,7 @@ def search(channels, query):
     return out
 
 
-def test_stream(session, url, timeout=8):
+def test_stream(session, url, timeout=15):
     """Return True if the URL answers and looks like a playable stream."""
     try:
         with session.get(url, timeout=timeout, stream=True) as r:
@@ -115,6 +125,9 @@ def build_parser():
     p.add_argument("-o", "--output", help="output file name (without .m3u)")
     p.add_argument("-d", "--outdir", default="playlists", help="output folder (default: playlists)")
     p.add_argument("-s", "--source", action="append", help="playlist URL (repeatable)")
+    p.add_argument("--fastchannels", metavar="HOST[:PORT]",
+                   help="use a FastChannels server as the playlist source (default port 5523)")
+    p.add_argument("--feed", metavar="SLUG", help="FastChannels feed to read (with --fastchannels)")
     p.add_argument("--auto-save", action="store_true", help="save without asking")
     p.add_argument("--popular-channels", action="store_true", help="show example searches")
     p.add_argument("--version", action="version", version=__version__)
@@ -133,7 +146,11 @@ def main(argv=None):
         return 1
 
     session = make_session()
-    channels = fetch_channels(session, args.source or DEFAULT_SOURCES)
+    sources, epg = args.source or DEFAULT_SOURCES, None
+    if args.fastchannels:
+        fc_m3u, epg = fastchannels_urls(args.fastchannels, args.feed)
+        sources = [fc_m3u] + (args.source or [])
+    channels = fetch_channels(session, sources)
     candidates = search(channels, query)
     print(f"[*] {len(channels)} channels loaded, {len(candidates)} match '{query}'.")
     if not candidates:
@@ -147,7 +164,7 @@ def main(argv=None):
     if not args.auto_save and input("Save playlist? [Y/n] ").strip().lower() in ("n", "no"):
         return 0
     path = output_path(args.outdir, args.output, query)
-    write_m3u(path, working)
+    write_m3u(path, working, epg_url=epg)
     print(f"[+] Saved: {os.path.abspath(path)}")
     return 0
 

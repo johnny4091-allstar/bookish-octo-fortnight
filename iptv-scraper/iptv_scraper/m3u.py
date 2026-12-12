@@ -45,8 +45,8 @@ def parse_m3u(text):
     return channels
 
 
-def write_m3u(path, channels):
+def write_m3u(path, channels, epg_url=None):
     with open(path, "w", encoding="utf-8", newline="\r\n") as f:
-        f.write("#EXTM3U\n")
+        f.write(f'#EXTM3U url-tvg="{epg_url}"\n' if epg_url else "#EXTM3U\n")
         for ch in channels:
             f.write(ch.to_m3u())

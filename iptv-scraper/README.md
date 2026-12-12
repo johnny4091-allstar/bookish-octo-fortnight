@@ -34,6 +34,18 @@ Double-click the exe for interactive mode. Ctrl+C stops testing and saves what w
 
 Output goes to `playlists\DD-MM-YYYY\HH-MM-SS-AM NAME.m3u`.
 
+## Use with FastChannels
+
+[FastChannels](https://github.com/kineticman/FastChannels) is a self-hosted server (Docker, default port 5523) that gathers free streaming channels and your own subscriptions into M3U playlists with guide data. Point this tool at it to search and test channels:
+
+```bat
+iptv-scraper.exe --fastchannels 192.168.1.50 -c "news" -n 10
+iptv-scraper.exe --fastchannels 192.168.1.50 --feed sports -c "nfl"
+```
+
+- `--feed SLUG` reads one FastChannels feed instead of the full lineup. The feed's guide URL is added to the saved playlist as `url-tvg`.
+- FastChannels playlist entries point back at the FastChannels server, so the saved playlist only works while that server is reachable. Only the `/m3u` and feed endpoints are used. DRM capture and bridge features are not.
+
 ## Run from source
 
 ```bat
