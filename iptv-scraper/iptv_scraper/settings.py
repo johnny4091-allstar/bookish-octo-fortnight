@@ -7,7 +7,7 @@ import secrets
 
 from .store import data_dir
 
-DEFAULTS = {"remote": False, "port": 8765, "open_browser": True, "pw_salt": "", "pw_hash": ""}
+DEFAULTS = {"remote": False, "port": 8765, "open_browser": True, "pw_salt": "", "pw_hash": "", "playlist_key": ""}
 MIN_PASSWORD = 8
 _ITERATIONS = 200_000
 _verified = set()  # fingerprints of passwords already checked (avoids re-hashing on every request)
@@ -60,3 +60,12 @@ def check_password(values, password):
             _verified.clear()
         _verified.add(fp)
     return ok
+
+
+def playlist_key(new=False):
+    """Secret that lets an IPTV app fetch /export.m3u without the app password (that URL only)."""
+    st = load()
+    if new or not st["playlist_key"]:
+        st["playlist_key"] = secrets.token_urlsafe(18)
+        save(st)
+    return st["playlist_key"]

@@ -212,6 +212,7 @@ class Controller:
             "cli_override": self.cli_override, "addresses": lan_addresses() if self.remote_now else [],
             "autostart": {"supported": autostart.supported(),
                           "enabled": autostart.is_enabled() if autostart.supported() else False},
+            "playlist_key": settings.playlist_key(),
             "firewall_supported": sys.platform == "win32", "min_password": settings.MIN_PASSWORD,
         }
 
@@ -332,6 +333,12 @@ def make_handler(store, jobs, password=None, ctl=None):
                        {"WWW-Authenticate": 'Basic realm="IPTV Scraper"'})
             return False
 
+        def _key_ok(self, qs):
+            """IPTV apps can't type a password: a secret key in the playlist link works for /export.m3u only."""
+            given = parse_qs(qs).get("key", [""])[0]
+            want = settings.load()["playlist_key"]
+            return bool(want) and bool(given) and hmac.compare_digest(given.encode(), want.encode())
+
         def _params(self, qs):
             p = {k: v[0] for k, v in parse_qs(qs).items()}
             return (p.get("q", ""), p.get("group", ""), p.get("status", ""), p.get("kind", ""))
@@ -339,9 +346,9 @@ def make_handler(store, jobs, password=None, ctl=None):
         def do_GET(self):
             if not self._host_ok():
                 return self._send(403, "Forbidden", "text/plain")
-            if not self._authed():
-                return
             u = urlparse(self.path)
+            if not (u.path == "/export.m3u" and self._key_ok(u.query)) and not self._authed():
+                return
             if u.path == "/":
                 return self._send(200, PAGE, "text/html; charset=utf-8")
             if u.path == "/api/state":
@@ -486,6 +493,8 @@ def make_handler(store, jobs, password=None, ctl=None):
             if ctl and path == "/api/settings":
                 res = ctl.update(body)
                 return self._json(res, 400 if "error" in res else 200)
+            if ctl and path == "/api/settings/playlist-key":
+                return self._json({"playlist_key": settings.playlist_key(new=True)})
             if ctl and path == "/api/settings/autostart":
                 try:
                     autostart.set_enabled(bool(body.get("enabled")))
