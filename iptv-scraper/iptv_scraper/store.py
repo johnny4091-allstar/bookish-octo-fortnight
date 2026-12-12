@@ -199,6 +199,13 @@ class Store:
             args += list(ids)
         return " AND ".join(cond), args
 
+    def channel_rows(self, kind):
+        """Channels of one kind from enabled sources, one row per stream link."""
+        return [dict(r) for r in self._q(
+            "SELECT c.id,c.name,c.grp,c.logo,c.tvg_id,c.url FROM channels c JOIN sources s "
+            "ON s.id=c.source_id WHERE s.enabled=1 AND c.kind=? GROUP BY c.url "
+            "ORDER BY c.name COLLATE NOCASE", (kind,))]
+
     def channel(self, cid):
         r = self._q("SELECT * FROM channels WHERE id=?", (cid,))
         return dict(r[0]) if r else None

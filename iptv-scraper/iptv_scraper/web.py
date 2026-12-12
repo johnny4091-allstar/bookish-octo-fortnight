@@ -18,7 +18,7 @@ from .cli import WORKERS, check_stream, fastchannels_urls, firewall_request, mak
 from . import icon as appicon
 from .m3u import Channel, parse_epg_url, parse_m3u
 from .store import Store
-from . import __version__, autostart, settings, updater, xtream
+from . import __version__, autostart, settings, updater, xtream, xtream_server
 from .web_ui import PAGE
 
 MAX_TEST = 5000
@@ -213,6 +213,7 @@ class Controller:
             "autostart": {"supported": autostart.supported(),
                           "enabled": autostart.is_enabled() if autostart.supported() else False},
             "playlist_key": settings.playlist_key(),
+            "xt_user": settings.xtream_login()[0], "xt_pass": settings.xtream_login()[1],
             "firewall_supported": sys.platform == "win32", "min_password": settings.MIN_PASSWORD,
         }
 
@@ -333,6 +334,37 @@ def make_handler(store, jobs, password=None, ctl=None):
                        {"WWW-Authenticate": 'Basic realm="IPTV Scraper"'})
             return False
 
+        def _redirect(self, url):
+            self.send_response(302)
+            self.send_header("Location", url)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+
+        def _xtream(self, kind, p):
+            """IPTV-app (Xtream Codes style) requests: they carry their own username and password."""
+            if not xtream_server.creds_ok(p.get("username", ""), p.get("password", "")):
+                time.sleep(1)  # slow down guessing
+                if kind == "/player_api.php":
+                    return self._json({"user_info": {"auth": 0, "status": "Disabled"}})
+                return self._send(403, "Forbidden", "text/plain")
+            hosthdr = self.headers.get("Host") or "127.0.0.1"
+            host, _, port = hosthdr.rpartition(":") if ":" in hosthdr else (hosthdr, "", "80")
+            base = "http://" + hosthdr
+            if kind in ("/player_api.php", "/panel_api.php"):
+                return self._json(xtream_server.api(store, p, host, port))
+            if kind == "/get.php":
+                return self._send(200, xtream_server.playlist(store, base, p["username"], p["password"]),
+                                  "audio/x-mpegurl; charset=utf-8")
+            if kind == "/xmltv.php":
+                epgs = store.enabled_epgs()
+                if epgs:
+                    return self._redirect(epgs[0])
+                return self._send(200, '<?xml version="1.0" encoding="UTF-8"?><tv></tv>', "application/xml")
+            row = store.channel(int(p["id"]))
+            if not row or not row["url"].lower().startswith(("http://", "https://")):
+                return self._send(404, "Not found", "text/plain")
+            return self._redirect(row["url"])
+
         def _key_ok(self, qs):
             """IPTV apps can't type a password: a secret key in the playlist link works for /export.m3u only."""
             given = parse_qs(qs).get("key", [""])[0]
@@ -347,6 +379,9 @@ def make_handler(store, jobs, password=None, ctl=None):
             if not self._host_ok():
                 return self._send(403, "Forbidden", "text/plain")
             u = urlparse(self.path)
+            xt = xtream_server.parse(u.path, u.query)
+            if xt:
+                return self._xtream(*xt)
             if not (u.path == "/export.m3u" and self._key_ok(u.query)) and not self._authed():
                 return
             if u.path == "/":
@@ -493,6 +528,13 @@ def make_handler(store, jobs, password=None, ctl=None):
             if ctl and path == "/api/settings":
                 res = ctl.update(body)
                 return self._json(res, 400 if "error" in res else 200)
+            if ctl and path == "/api/settings/xtream-login":
+                user = body.get("username")
+                if user is not None and not xtream_server.USER_RE.match(str(user)):
+                    return self._json({"error": "Username: 3-32 letters, numbers, dot, dash or underscore."}, 400)
+                u2, p2 = settings.xtream_login(str(user) if user is not None else None,
+                                               bool(body.get("new_password")))
+                return self._json({"xt_user": u2, "xt_pass": p2})
             if ctl and path == "/api/settings/playlist-key":
                 return self._json({"playlist_key": settings.playlist_key(new=True)})
             if ctl and path == "/api/settings/autostart":
