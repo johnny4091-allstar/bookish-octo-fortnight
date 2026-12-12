@@ -73,7 +73,7 @@ function renderPresets(list){const box=$('presets');const open=box.querySelector
  Object.keys(groups).forEach(g=>{const r=el('div',null,'row');r.style.margin='8px 0';r.append(el('span',g+':','mut'));
   groups[g].forEach(p=>{const b=el('button','+ '+p.name);b.title='Third-party list: '+p.url;
    b.onclick=async()=>{await api('/api/sources',{name:p.name,url:p.url,epg:p.epg});await api('/api/refresh',{});load(true)};r.append(b)});d.append(r)});
- d.append(el('small','Pluto, Samsung, Plex and Roku lists come from the community site i.mjh.nz; regional lists may only play in that country.'));box.append(d)}
+ d.append(el('small','Pluto, Samsung, Plex, Roku and Tubi lists are built daily by the community project BuddyChewChew/app-m3u-generator; some streams go through a third-party proxy, and regional lists may only play in that country.'));box.append(d)}
 async function load(relist){const s=await api('/api/state');renderSources(s.sources);renderPresets(s.presets);
  $('stats').textContent=`${s.stats.total.toLocaleString()} channels · ${s.stats.ok} working · ${s.stats.dead} dead`;
  const g=$('group'),cur=g.value;g.replaceChildren(new Option('All groups',''));s.groups.forEach(x=>g.append(new Option(x,x)));g.value=cur;

@@ -1,5 +1,6 @@
 """SQLite channel database."""
 import os
+import re
 import sqlite3
 import threading
 import time
@@ -23,10 +24,17 @@ DEFAULT_SOURCES = [
     ("Free-TV (curated free channels)", "https://raw.githubusercontent.com/Free-TV/IPTV/master/playlist.m3u8", None),
 ]
 
-def _mjh(service, label, regions):
-    """i.mjh.nz community lists of free ad-supported (FAST) channels, one per region."""
-    return [(label, f"{label} ({r.upper()})", f"https://i.mjh.nz/{service}/{r}.m3u8",
-             f"https://i.mjh.nz/{service}/{r}.xml.gz") for r in regions]
+FAST_BASE = "https://raw.githubusercontent.com/BuddyChewChew/app-m3u-generator/main/playlists"
+
+
+def _fast(prefix, label, regions):
+    """Daily-updated lists of free ad-supported (FAST) channels from BuddyChewChew/app-m3u-generator."""
+    return [("Free streaming services (FAST)", f"{label} ({r.upper()})", f"{FAST_BASE}/{prefix}_{r}.m3u", None)
+            for r in regions]
+
+
+# Old addresses that never existed; removed from existing databases when they hold no channels.
+DEAD_URL = re.compile(r"^https://i\.mjh\.nz/.+\.m3u8$")
 
 
 # One-click suggestions in the web app: (group, name, playlist URL, guide URL or None).
@@ -38,11 +46,11 @@ PRESETS = (
      ("Curated free TV", "Free-TV UK", "https://raw.githubusercontent.com/Free-TV/IPTV/master/playlists/playlist_uk.m3u8", None),
      ("Curated free TV", "Open IPTV Italy", "https://raw.githubusercontent.com/xN1ckuz/OpenIPTVItaly/refs/heads/main/OpenIPTVItaly_No_EPG.m3u", None),
      ("Curated free TV", "Nexonic (legal free channels)", "https://nexonic-technologies.github.io/nexonic-iptv/playlists/all.m3u", None)]
-    + _mjh("PlutoTV", "Pluto TV", ["us", "ca", "gb", "de", "fr", "es", "it", "mx", "br"])
-    + _mjh("SamsungTVPlus", "Samsung TV Plus", ["us", "ca", "gb", "de", "fr", "es", "it", "in", "kr"])
-    + _mjh("Plex", "Plex free channels", ["us", "ca", "gb", "au", "mx", "es", "fr"])
-    + _mjh("Roku", "Roku Channel", ["all"])
-    + _mjh("PBS", "PBS stations", ["all"])
+    + _fast("plutotv", "Pluto TV", ["us", "ca", "gb", "de", "fr", "es", "it", "mx", "br", "ar", "cl", "dk", "no", "se", "all"])
+    + _fast("samsungtvplus", "Samsung TV Plus", ["us", "ca", "gb", "de", "fr", "es", "it", "in", "kr", "at", "ch", "all"])
+    + _fast("plex", "Plex free channels", ["us", "ca", "gb", "au", "mx", "es", "fr", "nz", "all"])
+    + _fast("roku", "Roku Channel", ["all"])
+    + _fast("tubi", "Tubi live TV", ["all"])
 )
 
 
@@ -61,6 +69,11 @@ class Store:
         self.db.row_factory = sqlite3.Row
         self.db.execute("PRAGMA foreign_keys=ON")
         self.db.executescript(SCHEMA)
+        for r in self.db.execute("SELECT id,url FROM sources s WHERE NOT EXISTS "
+                                 "(SELECT 1 FROM channels WHERE source_id=s.id)").fetchall():
+            if DEAD_URL.match(r["url"]):
+                self.db.execute("DELETE FROM sources WHERE id=?", (r["id"],))
+        self.db.commit()
         if not self.db.execute("SELECT 1 FROM sources").fetchone():
             for n, u, e in DEFAULT_SOURCES:
                 self.add_source(n, u, e)
@@ -92,6 +105,9 @@ class Store:
 
     def delete_source(self, sid):
         self._q("DELETE FROM sources WHERE id=?", (sid,), True)
+
+    def set_epg_if_missing(self, sid, epg):
+        self._q("UPDATE sources SET epg=? WHERE id=? AND (epg IS NULL OR epg='')", (epg, sid), True)
 
     def set_enabled(self, sid, on):
         self._q("UPDATE sources SET enabled=? WHERE id=?", (1 if on else 0, sid), True)
