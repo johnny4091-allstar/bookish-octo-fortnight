@@ -92,25 +92,25 @@ def search(channels, query):
 
 
 def _probe(session, url, timeout, depth=0, note=None):
-    """One attempt. True = plays, False = definitely dead, None = couldn't tell."""
+    """One attempt. Returns (True|False|None, reason): True plays, False dead, None can't tell."""
     with session.get(url, timeout=timeout, stream=True) as r:
         code = r.status_code
+        ctype = r.headers.get("Content-Type", "-")
         if note is not None:
-            note.append(f"HTTP {code}, Content-Type: {r.headers.get('Content-Type', '-')}, final URL: {r.url}")
+            note.append(f"HTTP {code}, Content-Type: {ctype}, final URL: {r.url}")
         if code in (404, 410):
-            return False
+            return False, f"HTTP {code} (not found)"
         if code not in (200, 206):
-            return None  # 403/429/5xx etc: often rate limiting or geo/UA rules, not proof it is dead
-        ctype = r.headers.get("Content-Type", "").lower()
+            return None, f"HTTP {code} (blocked or busy)"
         chunk = next(r.iter_content(chunk_size=65536), b"")
         if not chunk:
-            return None
+            return None, "Empty reply"
         head = chunk[:512].lstrip(b"\xef\xbb\xbf \r\n\t")
         if head.startswith(b"#EXTM3U"):
             text = chunk.decode("utf-8", "ignore")
             lines = [l.strip() for l in text.splitlines()]
             if "#EXT-X-ENDLIST" in text and "#EXT-X-STREAM-INF" not in text:
-                return True
+                return True, "ok"
             if depth < 2:
                 from urllib.parse import urljoin
                 for i, l in enumerate(lines):
@@ -118,34 +118,51 @@ def _probe(session, url, timeout, depth=0, note=None):
                         # master playlist: make sure its first variant actually answers
                         for nxt in lines[i + 1:]:
                             if nxt and not nxt.startswith("#"):
-                                return _probe(session, urljoin(r.url, nxt), timeout, depth + 1, note)
+                                ok, why = _probe(session, urljoin(r.url, nxt), timeout, depth + 1, note)
+                                return ok, ("ok" if ok else "Quality list: " + why)
                         break
-            return True
-        if head[:1] == b"<" or (ctype.startswith("text/html") and head[:1].isalpha()):
-            return False  # a web page / block page, not a stream
-        return True
+            return True, "ok"
+        if head[:1] == b"<":
+            low = chunk[:4096].lower()
+            if b"<mpd" in low:
+                return True, "ok"  # DASH manifest
+            if ctype.lower().startswith("text/html") or b"<html" in low or b"<!doctype html" in low:
+                return False, f"Web page instead of a stream (HTTP {code}, {ctype})"
+            return None, f"Unrecognised XML reply ({ctype})"
+        return True, "ok"
 
 
-def test_stream(session, url, timeout=(10, 20), attempts=2):
-    """True = plays, False = definitely dead, None = inconclusive (timeout, rate limit, ...).
-
-    Only clear failures count as dead, so a slow server or a busy network never
-    wrongly marks a working channel as dead.
-    """
-    result = None
-    for _ in range(attempts):
+def check_stream(session, url, timeout=(10, 20), attempts=3, note=None):
+    """Return (result, reason). Dead only on clear, repeated failures; never on a timeout or block."""
+    import time
+    result, why = None, "Could not tell"
+    for i in range(attempts):
         try:
-            result = _probe(session, url, timeout)
+            result, why = _probe(session, url, timeout, note=note)
+            if result is not None:
+                return result, why
         except requests.exceptions.ConnectionError as e:
             msg = str(e).lower()
-            result = False if ("name or service" in msg or "getaddrinfo" in msg
-                               or "refused" in msg or "no address" in msg
-                               or "failed to resolve" in msg) else None
-        except (requests.RequestException, StopIteration):
-            result = None
-        if result is not None:
-            return result
-    return result
+            if any(k in msg for k in ("name or service", "getaddrinfo", "failed to resolve", "no address")):
+                result, why = False, "Name lookup failed (domain not found)"
+            elif "refused" in msg:
+                result, why = False, "Connection refused"
+            else:
+                result, why = None, "Connection dropped"
+        except requests.exceptions.Timeout:
+            result, why = None, "Timed out"
+        except (requests.RequestException, StopIteration) as e:
+            result, why = None, f"Error: {type(e).__name__}"
+        if note is not None:
+            note.append(why)
+        if i < attempts - 1:
+            time.sleep(1.5)  # lookups can fail briefly when many run at once; try again before judging
+    return result, why
+
+
+def test_stream(session, url, timeout=(10, 20), attempts=3):
+    """True = plays, False = definitely dead, None = inconclusive."""
+    return check_stream(session, url, timeout, attempts)[0]
 
 
 def validate(session, candidates, needed):
@@ -223,10 +240,11 @@ def main(argv=None):
     if args.check:
         note = []
         try:
-            res = _probe(make_session(), args.check, (10, 20), note=note)
+            res, why = check_stream(make_session(), args.check, note=note)
         except requests.RequestException as e:
-            res, _ = None, note.append(f"error: {e}")
+            res, why = None, f"error: {e}"
         print("\n".join(note))
+        print("Reason:", why)
         print({True: "RESULT: plays", False: "RESULT: dead", None: "RESULT: could not tell"}[res])
         return 0
 

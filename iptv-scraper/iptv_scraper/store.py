@@ -88,7 +88,8 @@ class Store:
                 ("sources", "type", "TEXT NOT NULL DEFAULT 'm3u'"),
                 ("sources", "config", "TEXT"),
                 ("sources", "snapshot", "TEXT"),
-                ("channels", "kind", "TEXT NOT NULL DEFAULT 'live'")):
+                ("channels", "kind", "TEXT NOT NULL DEFAULT 'live'"),
+                ("channels", "note", "TEXT NOT NULL DEFAULT ''")):
             if col not in cols(table):
                 self.db.execute(f"ALTER TABLE {table} ADD COLUMN {col} {ddl}")
         self.db.commit()
@@ -203,17 +204,18 @@ class Store:
             "WHERE s.enabled=1 AND c.grp<>'' ORDER BY c.grp COLLATE NOCASE")]
 
     def set_status(self, updates):
+        """updates: (url, status) or (url, status, reason) tuples."""
         with self.lock:
             now = time.time()
-            self.db.executemany("UPDATE channels SET status=?, checked=? WHERE url=?",
-                                [(st, now, url) for url, st in updates])
+            self.db.executemany("UPDATE channels SET status=?, checked=?, note=? WHERE url=?",
+                                [(u[1], now, u[2] if len(u) > 2 else "", u[0]) for u in updates])
             self.db.commit()
 
     def clear_dead(self, urls):
         """Inconclusive re-test: a channel marked dead earlier goes back to untested."""
         with self.lock:
-            self.db.executemany("UPDATE channels SET status='unknown', checked=? WHERE url=? AND status='dead'",
-                                [(time.time(), u) for u in urls])
+            self.db.executemany("UPDATE channels SET status='unknown', checked=?, note=? WHERE url=? AND status='dead'",
+                                [(time.time(), why, u) for u, why in urls])
             self.db.commit()
 
     def enabled_epgs(self):

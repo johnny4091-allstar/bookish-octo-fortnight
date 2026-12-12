@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.3.4
+- Every dead or untested channel now shows the reason (for example "HTTP 404", "Web page instead of a stream", "Name lookup failed", "Timed out"), also in `--check`.
+- DASH (.mpd) streams are no longer mistaken for web pages; failed name lookups are retried three times before a channel is called dead.
+
 ## 1.3.3
 - Update from the web page, including from a phone: Install update downloads and checks the new version, restarts the app by itself and reloads the page. No need to go to the PC.
 
