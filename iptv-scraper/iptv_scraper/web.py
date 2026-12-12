@@ -224,7 +224,10 @@ def serve(port=8765, open_browser=True, store=None):
     url = f"http://127.0.0.1:{httpd.server_address[1]}/"
     print(f"IPTV Scraper is running at {url}\nClose this window to quit.")
     if open_browser:
-        threading.Timer(0.5, lambda: webbrowser.open(url)).start()
+        def _open():
+            if not webbrowser.open(url):
+                print(f"Could not open a browser automatically. Open this address yourself: {url}")
+        threading.Timer(0.5, _open).start()
     try:
         httpd.serve_forever()
     except KeyboardInterrupt:

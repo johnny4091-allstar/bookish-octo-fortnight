@@ -54,9 +54,12 @@ class Store:
         return self._q("SELECT id FROM sources WHERE url=?", (url,))[0]["id"]
 
     def sources(self):
-        return [dict(r) | {"count": self._q("SELECT COUNT(*) c FROM channels WHERE source_id=?",
-                                            (r["id"],))[0]["c"]}
-                for r in self._q("SELECT * FROM sources ORDER BY id")]
+        out = []
+        for r in self._q("SELECT * FROM sources ORDER BY id"):
+            d = dict(r)
+            d["count"] = self._q("SELECT COUNT(*) c FROM channels WHERE source_id=?", (r["id"],))[0]["c"]
+            out.append(d)
+        return out
 
     def delete_source(self, sid):
         self._q("DELETE FROM sources WHERE id=?", (sid,), True)

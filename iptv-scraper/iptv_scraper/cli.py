@@ -139,18 +139,15 @@ def build_parser():
 def main(argv=None):
     argv = sys.argv[1:] if argv is None else argv
     args = build_parser().parse_args(argv)
-    if args.web or not argv:
-        from .web import serve
-        serve(args.port)
-        return 0
     if args.popular_channels:
         print("Popular searches:\n  " + "\n  ".join(POPULAR))
         return 0
 
-    query = args.channel or input("Channel to search for: ").strip()
-    if not query:
-        print("Nothing to search for.")
-        return 1
+    query = args.channel
+    if args.web or not query:  # no channel given -> web app
+        from .web import serve
+        serve(args.port)
+        return 0
 
     session = make_session()
     sources, epg = args.source or DEFAULT_SOURCES, None
