@@ -33,3 +33,9 @@ def test_fastchannels_urls_and_epg_header():
     p = os.path.join(tempfile.mkdtemp(), "e.m3u")
     write_m3u(p, parse_m3u(SAMPLE), epg_url="http://x/epg.xml")
     assert open(p, encoding="utf-8").readline().strip() == '#EXTM3U url-tvg="http://x/epg.xml"'
+
+
+def test_firewall_command():
+    from iptv_scraper.cli import firewall_args
+    a = firewall_args(8765)
+    assert 'name="IPTV Scraper"' in a and "localport=8765" in a and "profile=any" in a

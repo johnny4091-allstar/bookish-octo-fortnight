@@ -30,6 +30,31 @@ def fastchannels_urls(server, feed=None):
     return f"{prefix}/m3u", (f"{prefix}/epg.xml" if feed else None)
 
 
+def firewall_args(port, name="IPTV Scraper"):
+    return (f'advfirewall firewall add rule name="{name}" dir=in action=allow '
+            f'protocol=TCP localport={int(port)} profile=any')
+
+
+def open_firewall(port):
+    """Add a Windows Firewall rule; asks for administrator permission (UAC prompt)."""
+    args = firewall_args(port)
+    if sys.platform != "win32":
+        print("Not Windows. The Windows command would be:\n  netsh " + args)
+        return 1
+    import ctypes
+    # delete any old rule with the same name first, then add (runs elevated through cmd)
+    cmd = (f'/c netsh advfirewall firewall delete rule name="IPTV Scraper" >nul 2>&1 & '
+           f'netsh {args} & echo. & pause')
+    rc = ctypes.windll.shell32.ShellExecuteW(None, "runas", "cmd.exe", cmd, None, 1)
+    if rc <= 32:
+        print("Windows did not give permission (or the prompt was cancelled). "
+              "Right-click Command Prompt, choose 'Run as administrator', then run:\n  netsh " + args)
+        return 1
+    print(f"A window opened to add the firewall rule for port {port}. Approve the prompt, "
+          "check it says 'Ok.', then start the app again.")
+    return 0
+
+
 def make_session():
     s = requests.Session()
     s.headers.update(HEADERS)
@@ -133,6 +158,8 @@ def build_parser():
     p.add_argument("--host", default="127.0.0.1",
                    help="address to listen on; use 0.0.0.0 for access from other devices (needs --password)")
     p.add_argument("--password", help="password for remote access (or set IPTV_PASSWORD)")
+    p.add_argument("--open-firewall", action="store_true",
+                   help="add a Windows Firewall rule for --port (asks for administrator permission)")
     p.add_argument("--auto-save", action="store_true", help="save without asking")
     p.add_argument("--popular-channels", action="store_true", help="show example searches")
     p.add_argument("--version", action="version", version=__version__)
@@ -145,6 +172,9 @@ def main(argv=None):
     if args.popular_channels:
         print("Popular searches:\n  " + "\n  ".join(POPULAR))
         return 0
+
+    if args.open_firewall:
+        return open_firewall(args.port)
 
     query = args.channel
     if args.web or not query:  # no channel given -> web app

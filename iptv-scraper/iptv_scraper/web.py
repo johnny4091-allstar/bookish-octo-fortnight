@@ -297,10 +297,9 @@ def serve(port=8765, open_browser=True, store=None, host="127.0.0.1", password=N
         print("From another device on your Wi-Fi/LAN, open:")
         for ip in lan_addresses() or ["<your-PC-ip>"]:
             print(f"    http://{ip}:{port}/")
-        print("If that does not load, Windows Firewall is probably blocking it. In an Administrator")
-        print("Command Prompt run:")
-        print(f'    netsh advfirewall firewall add rule name="IPTV Scraper" dir=in action=allow '
-              f'protocol=TCP localport={port} profile=any')
+        print("If that does not load, Windows Firewall is probably blocking it. Close this app and run:")
+        print(f"    iptv-scraper.exe --open-firewall --port {port}")
+        print("(it asks for administrator permission), then start the app again.")
         print("Outside your home network: use Tailscale (plain HTTP, so avoid raw port forwarding).")
     if open_browser:
         def _open():

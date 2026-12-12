@@ -33,7 +33,7 @@ iptv-scraper.exe --host 0.0.0.0 --password YOUR_PASSWORD
 
 It refuses to start on a network address without a password. Sign in with any user name and that password. You can set the `IPTV_PASSWORD` environment variable instead of typing it on the command line.
 
-- **At home (same Wi-Fi):** open `http://<your-PC-ip>:8765/`. Windows may ask to allow the app through the firewall, or run once as admin: `netsh advfirewall firewall add rule name="IPTV Scraper" dir=in action=allow protocol=TCP localport=8765`
+- **At home (same Wi-Fi):** open `http://<your-PC-ip>:8765/`. If it doesn't load, run `iptv-scraper.exe --open-firewall` once. It asks for administrator permission and adds a Windows Firewall rule for port 8765 on all network types. Use `--port N` if you changed the port
 - **From anywhere (recommended):** install [Tailscale](https://tailscale.com) on the PC and your phone, then open `http://<tailscale-name-or-ip>:8765/`. Nothing is exposed to the internet and no router changes are needed.
 - **Router port forwarding:** possible but not recommended. The connection is plain HTTP, so the password travels unencrypted. If you do it, put it behind an HTTPS tunnel or reverse proxy and use a long password.
 
