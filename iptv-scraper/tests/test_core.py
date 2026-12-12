@@ -79,3 +79,39 @@ def test_updater_flow(tmp_path):
     srv.bad = False
     assert updater.apply_update(info, str(target)).startswith("Updated to 1.5.0")
     assert target.read_bytes() == exe and (tmp_path / "iptv-scraper.exe.old").read_bytes() == b"OLD"
+
+
+def test_stream_check_is_conservative():
+    import threading
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+    from iptv_scraper.cli import make_session, test_stream
+
+    class H(BaseHTTPRequestHandler):
+        def log_message(self, *a): pass
+        def do_GET(self):
+            routes = {
+                "/hls.m3u8": (200, "application/vnd.apple.mpegurl", b"#EXTM3U\n#EXTINF:4,\nseg.ts\n"),
+                "/gone": (404, "text/plain", b"no"),
+                "/busy": (429, "text/plain", b"slow down"),
+                "/page": (200, "text/html", b"<html>hi</html>"),
+                "/ts": (200, "video/mp2t", b"\x47" * 3000),
+            }
+            code, ctype, body = routes[self.path]
+            self.send_response(code)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+    srv = HTTPServer(("127.0.0.1", 0), H)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{srv.server_port}"
+    s = make_session()
+    try:
+        assert test_stream(s, base + "/hls.m3u8") is True
+        assert test_stream(s, base + "/ts") is True
+        assert test_stream(s, base + "/gone") is False
+        assert test_stream(s, base + "/page") is False
+        assert test_stream(s, base + "/busy") is None  # rate limited: not proof it is dead
+    finally:
+        srv.shutdown()

@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.3.1
+- Stream testing no longer wrongly marks working channels as dead. Only clear failures (404/410, unknown host, refused connection, a web page instead of a stream) count as dead; timeouts, rate limits and other temporary errors leave the channel's status unchanged. Each check retries once, uses longer timeouts, and follows multi-quality HLS playlists.
+
 ## 1.3.0
 - Xtream Codes accounts: sign in with your provider login, see status, expiry and connections in use, refresh account info, choose Live TV and/or Movies. Several accounts supported.
 - Movies alongside live channels, with a Live / Movies filter.
