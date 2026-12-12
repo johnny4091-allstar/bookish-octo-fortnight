@@ -33,6 +33,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "${GITHUB_REF_NAME}" dist/iptv-scraper.exe dist/iptv-scraper.exe.sha256 \
-            --title "IPTV Scraper ${GITHUB_REF_NAME#iptv-v}" \
-            --notes "Windows build. Existing installs can update by running iptv-scraper.exe --update"
+          FILES="dist/iptv-scraper.exe dist/iptv-scraper.exe.sha256"
+          if gh release view "${GITHUB_REF_NAME}" >/dev/null 2>&1; then
+            # release already created (for example from the GitHub website): just attach the files
+            gh release upload "${GITHUB_REF_NAME}" $FILES --clobber
+          else
+            gh release create "${GITHUB_REF_NAME}" $FILES \
+              --title "IPTV Scraper ${GITHUB_REF_NAME#iptv-v}" \
+              --notes "Windows build. Existing installs can update by running iptv-scraper.exe --update"
+          fi
