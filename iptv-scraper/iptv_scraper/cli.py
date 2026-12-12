@@ -1,0 +1,235 @@
+"""IPTV Scraper: search public playlists, test streams, export M3U (Windows)."""
+import argparse
+import os
+import re
+import sys
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from datetime import datetime
+
+import requests
+from requests.adapters import HTTPAdapter
+
+from . import __version__
+from .m3u import Channel, parse_m3u, write_m3u
+
+DEFAULT_SOURCES = ["https://iptv-org.github.io/iptv/index.m3u"]
+WORKERS = 25
+HEADERS = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) iptv-scraper/" + __version__}
+POPULAR = ["BBC", "CNN", "Al Jazeera", "France 24", "DW", "Euronews", "NASA",
+           "Sky News", "Bloomberg", "Arirang", "NHK", "RT", "CGTN", "News", "Sports",
+           "Movies", "Kids", "Music", "Documentary"]
+
+
+def fastchannels_urls(server, feed=None):
+    """Playlist and guide URLs for a FastChannels server (host[:port] or URL)."""
+    base = server if "://" in server else "http://" + server
+    base = base.rstrip("/")
+    if base.count(":") < 2 and not server.startswith("https"):
+        base += ":5523"  # FastChannels default port
+    prefix = f"{base}/feeds/{feed}" if feed else base
+    return f"{prefix}/m3u", (f"{prefix}/epg.xml" if feed else None)
+
+
+def firewall_args(port, name="IPTV Scraper"):
+    return (f'advfirewall firewall add rule name="{name}" dir=in action=allow '
+            f'protocol=TCP localport={int(port)} profile=any')
+
+
+def open_firewall(port):
+    """Add a Windows Firewall rule; asks for administrator permission (UAC prompt)."""
+    args = firewall_args(port)
+    if sys.platform != "win32":
+        print("Not Windows. The Windows command would be:\n  netsh " + args)
+        return 1
+    import ctypes
+    # delete any old rule with the same name first, then add (runs elevated through cmd)
+    cmd = (f'/c netsh advfirewall firewall delete rule name="IPTV Scraper" >nul 2>&1 & '
+           f'netsh {args} & echo. & pause')
+    rc = ctypes.windll.shell32.ShellExecuteW(None, "runas", "cmd.exe", cmd, None, 1)
+    if rc <= 32:
+        print("Windows did not give permission (or the prompt was cancelled). "
+              "Right-click Command Prompt, choose 'Run as administrator', then run:\n  netsh " + args)
+        return 1
+    print(f"A window opened to add the firewall rule for port {port}. Approve the prompt, "
+          "check it says 'Ok.', then start the app again.")
+    return 0
+
+
+def make_session():
+    s = requests.Session()
+    s.headers.update(HEADERS)
+    adapter = HTTPAdapter(pool_connections=WORKERS, pool_maxsize=WORKERS * 2)
+    s.mount("http://", adapter)
+    s.mount("https://", adapter)
+    return s
+
+
+def fetch_channels(session, sources):
+    channels = []
+    for url in sources:
+        print(f"[*] Downloading playlist: {url}")
+        try:
+            r = session.get(url, timeout=30)
+            r.raise_for_status()
+            channels.extend(parse_m3u(r.text))
+        except requests.RequestException as e:
+            print(f"[!] Could not load {url}: {e}")
+    return channels
+
+
+def search(channels, query):
+    """Match when every word of the query appears in name or group."""
+    words = query.lower().split()
+    out, seen = [], set()
+    for ch in channels:
+        hay = f"{ch.name} {ch.group}".lower()
+        if all(w in hay for w in words) and ch.url not in seen:
+            seen.add(ch.url)
+            out.append(ch)
+    return out
+
+
+def test_stream(session, url, timeout=15):
+    """Return True if the URL answers and looks like a playable stream."""
+    try:
+        with session.get(url, timeout=timeout, stream=True) as r:
+            if r.status_code != 200:
+                return False
+            ctype = r.headers.get("Content-Type", "").lower()
+            chunk = next(r.iter_content(chunk_size=2048), b"")
+            if not chunk:
+                return False
+            if b"#EXTM3U" in chunk[:64]:
+                return True
+            return not ctype.startswith("text/html")
+    except (requests.RequestException, StopIteration):
+        return False
+
+
+def validate(session, candidates, needed):
+    """Test candidates in parallel; stop once `needed` working ones are found."""
+    working = []
+    ex = ThreadPoolExecutor(max_workers=WORKERS)
+    futures = {ex.submit(test_stream, session, c.url): c for c in candidates}
+    done = 0
+    try:
+        for fut in as_completed(futures):
+            done += 1
+            ch = futures[fut]
+            if fut.result():
+                working.append(ch)
+                print(f"[+] ({len(working)}/{needed}) {ch.name}")
+                if len(working) >= needed:
+                    break
+            if done % 25 == 0:
+                print(f"    tested {done}/{len(candidates)}...")
+    except KeyboardInterrupt:
+        print("\n[!] Interrupted - saving what was found so far.")
+    finally:
+        ex.shutdown(wait=False, cancel_futures=True)
+    return working
+
+
+def safe_name(s):
+    return re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", s).strip(" .") or "playlist"
+
+
+def output_path(outdir, custom, query):
+    folder = os.path.join(outdir, datetime.now().strftime("%d-%m-%Y"))
+    os.makedirs(folder, exist_ok=True)
+    stem = safe_name(custom) if custom else (
+        datetime.now().strftime("%I-%M-%S-%p ") + safe_name(query).upper())
+    return os.path.join(folder, stem + ".m3u")
+
+
+def build_parser():
+    p = argparse.ArgumentParser(prog="iptv-scraper",
+                                description="Find working IPTV links in public playlists.")
+    p.add_argument("-c", "--channel", help="channel name or keyword to search for")
+    p.add_argument("-n", "--number", type=int, default=10, help="working links to find (default 10)")
+    p.add_argument("-o", "--output", help="output file name (without .m3u)")
+    p.add_argument("-d", "--outdir", default="playlists", help="output folder (default: playlists)")
+    p.add_argument("-s", "--source", action="append", help="playlist URL (repeatable)")
+    p.add_argument("--fastchannels", metavar="HOST[:PORT]",
+                   help="use a FastChannels server as the playlist source (default port 5523)")
+    p.add_argument("--feed", metavar="SLUG", help="FastChannels feed to read (with --fastchannels)")
+    p.add_argument("--web", action="store_true", help="start the local web app (default when no options are given)")
+    p.add_argument("--port", type=int, default=8765, help="web app port (default 8765)")
+    p.add_argument("--host", default="127.0.0.1",
+                   help="address to listen on; use 0.0.0.0 for access from other devices (needs --password)")
+    p.add_argument("--password", help="password for remote access (or set IPTV_PASSWORD)")
+    p.add_argument("--open-firewall", action="store_true",
+                   help="add a Windows Firewall rule for --port (asks for administrator permission)")
+    p.add_argument("--update", action="store_true", help="check for a new version and install it")
+    p.add_argument("--check-update", action="store_true", help="only check whether a new version exists")
+    p.add_argument("--auto-save", action="store_true", help="save without asking")
+    p.add_argument("--popular-channels", action="store_true", help="show example searches")
+    p.add_argument("--version", action="version", version=__version__)
+    return p
+
+
+def main(argv=None):
+    argv = sys.argv[1:] if argv is None else argv
+    args = build_parser().parse_args(argv)
+    if args.popular_channels:
+        print("Popular searches:\n  " + "\n  ".join(POPULAR))
+        return 0
+
+    if args.update or args.check_update:
+        from . import updater
+        info = updater.check()
+        print(f"Installed: {info['current']}   Latest: {info['latest'] or 'unknown'}")
+        if info["error"]:
+            print(info["error"])
+            return 1
+        if not info["update_available"]:
+            print("You are up to date.")
+            return 0
+        if args.check_update:
+            print("A newer version is available. Run with --update to install it.")
+            return 0
+        if not updater.can_self_update():
+            print("Self-update only works for the Windows .exe. Download the new version instead.")
+            return 1
+        msg = updater.apply_update(info, sys.executable)
+        print(msg)
+        return 0 if msg.startswith("Updated") else 1
+
+    if args.open_firewall:
+        return open_firewall(args.port)
+
+    query = args.channel
+    if args.web or not query:  # no channel given -> web app
+        from .web import serve
+        serve(args.port, host=args.host, password=args.password or os.environ.get("IPTV_PASSWORD"))
+        return 0
+
+    session = make_session()
+    sources, epg = args.source or DEFAULT_SOURCES, None
+    if args.fastchannels:
+        fc_m3u, epg = fastchannels_urls(args.fastchannels, args.feed)
+        sources = [fc_m3u] + (args.source or [])
+    channels = fetch_channels(session, sources)
+    candidates = search(channels, query)
+    print(f"[*] {len(channels)} channels loaded, {len(candidates)} match '{query}'.")
+    if not candidates:
+        return 1
+
+    working = validate(session, candidates, max(1, args.number))
+    print(f"[*] Found {len(working)} working link(s).")
+    if not working:
+        return 1
+
+    if not args.auto_save and input("Save playlist? [Y/n] ").strip().lower() in ("n", "no"):
+        return 0
+    path = output_path(args.outdir, args.output, query)
+    write_m3u(path, working, epg_url=epg)
+    print(f"[+] Saved: {os.path.abspath(path)}")
+    return 0
+
+
+def run():
+    try:
+        sys.exit(main())
+    except KeyboardInterrupt:
+        sys.exit(130)

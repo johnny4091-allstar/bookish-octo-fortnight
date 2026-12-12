@@ -1,0 +1,120 @@
+import json, os, sys, threading, tempfile
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
+os.environ["NO_PROXY"] = os.environ["no_proxy"] = "127.0.0.1,localhost"
+import requests
+from iptv_scraper.store import Store
+from iptv_scraper import web
+
+
+class Fake(BaseHTTPRequestHandler):
+    def log_message(self, *a): pass
+    def do_GET(self):
+        port = self.server.server_address[1]
+        if self.path == "/list.m3u":
+            body = (f'#EXTM3U\n#EXTINF:-1 group-title="News",Good News\nhttp://127.0.0.1:{port}/ok.m3u8\n'
+                    f'#EXTINF:-1 group-title="News",Dead News\nhttp://127.0.0.1:{port}/missing\n'
+                    f'#EXTINF:-1 group-title="Music",<b>Tunes</b>\nhttp://127.0.0.1:{port}/ok2.m3u8\n')
+            self.send_response(200); self.end_headers(); self.wfile.write(body.encode())
+        elif self.path.startswith("/ok"):
+            self.send_response(200); self.end_headers(); self.wfile.write(b"#EXTM3U\n#EXTINF:1,x\nseg.ts\n")
+        else:
+            self.send_response(404); self.end_headers()
+
+
+def start(handler, port=0):
+    s = ThreadingHTTPServer(("127.0.0.1", port), handler)
+    threading.Thread(target=s.serve_forever, daemon=True).start()
+    return s
+
+
+def test_full_flow():
+    fake = start(Fake)
+    store = Store(os.path.join(tempfile.mkdtemp(), "t.db"))
+    for s in store.sources():
+        store.delete_source(s["id"])
+    store.add_source("fake", f"http://127.0.0.1:{fake.server_address[1]}/list.m3u")
+    jobs = web.Jobs()
+    app = start(web.make_handler(store, jobs))
+    base = f"http://127.0.0.1:{app.server_address[1]}"
+    post = lambda p, b: requests.post(base + p, json=b).json()
+
+    import time
+    def wait():
+        for _ in range(100):
+            if not requests.get(base + "/api/state").json()["job"]["running"]:
+                return
+            time.sleep(0.1)
+        raise AssertionError("job stuck")
+
+    assert "IPTV Scraper" in requests.get(base + "/").text
+    assert post("/api/refresh", {})["started"]; wait()
+    r = requests.get(base + "/api/channels?q=news").json()
+    assert r["total"] == 2
+    assert post("/api/test", {"limit": 100})["started"]; wait()
+    st = {c["name"]: c["status"] for c in requests.get(base + "/api/channels").json()["rows"]}
+    assert st == {"Good News": "ok", "Dead News": "dead", "<b>Tunes</b>": "ok"}
+    m3u = requests.get(base + "/export.m3u?status=ok").text
+    assert "Good News" in m3u and "Dead News" not in m3u and m3u.startswith("#EXTM3U")
+    assert requests.get(base + "/api/channels?q=100%25").json()["total"] == 0  # LIKE wildcard escaped
+    # fastchannels source helper
+    sid = post("/api/sources", {"fastchannels": "nas", "feed": "news"})["id"]
+    assert [s for s in store.sources() if s["id"] == sid][0]["epg"] == "http://nas:5523/feeds/news/epg.xml"
+    assert "error" in post("/api/sources", {"url": "file:///etc/passwd"})
+
+
+def test_rejects_foreign_host_and_form_posts():
+    store = Store(os.path.join(tempfile.mkdtemp(), "t.db"))
+    app = start(web.make_handler(store, web.Jobs()))
+    base = f"http://127.0.0.1:{app.server_address[1]}"
+    assert requests.get(base + "/api/state", headers={"Host": "evil.example"}).status_code == 403
+    assert requests.post(base + "/api/refresh", data="x=1").status_code == 415
+
+
+def test_refresh_reports_non_playlist():
+    class Junk(BaseHTTPRequestHandler):
+        def log_message(self, *a): pass
+        def do_GET(self):
+            self.send_response(200); self.end_headers(); self.wfile.write(b"<html>Blocked by firewall</html>")
+    junk = start(Junk)
+    store = Store(os.path.join(tempfile.mkdtemp(), "j.db"))
+    for s in store.sources():
+        store.delete_source(s["id"])
+    store.add_source("junk", f"http://127.0.0.1:{junk.server_address[1]}/x.m3u")
+    jobs = web.Jobs(); jobs.start("refresh", web.refresh_job(store))
+    import time
+    while jobs.snapshot()["running"]:
+        time.sleep(0.05)
+    err = store.sources()[0]["error"]
+    assert "no channels" in err and "Blocked by firewall" in err
+    assert "failed" in jobs.snapshot()["message"]
+
+
+def test_defaults_and_presets():
+    store = Store(os.path.join(tempfile.mkdtemp(), "p.db"))
+    assert {s["name"][:8] for s in store.sources()} == {"iptv-org", "Free-TV "}
+    pre = store.presets()
+    assert pre[0]["added"] and not pre[1]["added"] and len(pre) > 20  # Free-TV is already a default
+    assert all(p["url"].startswith("https://") and p["group"] for p in pre) and len({p["url"] for p in pre}) == len(pre)
+    app = start(web.make_handler(store, web.Jobs()))
+    base = f"http://127.0.0.1:{app.server_address[1]}"
+    r = requests.post(base + "/api/sources", json={"name": pre[1]["name"], "url": pre[1]["url"], "epg": pre[1]["epg"]})
+    assert "id" in r.json()
+    st = requests.get(base + "/api/state").json()
+    assert [p["added"] for p in st["presets"]][:3] == [True, True, False]
+    assert [s for s in st["sources"] if s["url"] == pre[1]["url"]][0]["epg"] == pre[1]["epg"]
+
+
+def test_password_protection_and_remote_guard():
+    import pytest
+    store = Store(os.path.join(tempfile.mkdtemp(), "a.db"))
+    app = start(web.make_handler(store, web.Jobs(), password="s3cret"))
+    base = f"http://127.0.0.1:{app.server_address[1]}"
+    r = requests.get(base + "/api/state", headers={"Host": "my.example.com"})
+    assert r.status_code == 401 and "Basic" in r.headers["WWW-Authenticate"]
+    assert requests.get(base + "/api/state", auth=("me", "wrong")).status_code == 401
+    ok = requests.get(base + "/api/state", auth=("me", "s3cret"), headers={"Host": "my.example.com"})
+    assert ok.status_code == 200
+    assert requests.post(base + "/api/refresh", json={}).status_code == 401
+    with pytest.raises(SystemExit):
+        web.serve(port=8990, open_browser=False, store=store, host="0.0.0.0")

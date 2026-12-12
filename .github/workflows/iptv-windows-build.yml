@@ -1,0 +1,23 @@
+name: iptv-scraper windows build
+on:
+  push:
+    paths: ["iptv-scraper/**"]
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: iptv-scraper
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt pytest pyinstaller
+      - run: python -m pytest tests
+      - run: python -m PyInstaller --onefile --name iptv-scraper --console launcher.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: iptv-scraper-windows
+          path: iptv-scraper/dist/iptv-scraper.exe

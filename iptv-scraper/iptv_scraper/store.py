@@ -1,0 +1,161 @@
+"""SQLite channel database."""
+import os
+import sqlite3
+import threading
+import time
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS sources(
+  id INTEGER PRIMARY KEY, name TEXT NOT NULL, url TEXT NOT NULL UNIQUE,
+  epg TEXT, enabled INTEGER NOT NULL DEFAULT 1, updated REAL, error TEXT);
+CREATE TABLE IF NOT EXISTS channels(
+  id INTEGER PRIMARY KEY, source_id INTEGER NOT NULL REFERENCES sources(id) ON DELETE CASCADE,
+  name TEXT NOT NULL, grp TEXT NOT NULL DEFAULT '', logo TEXT NOT NULL DEFAULT '',
+  tvg_id TEXT NOT NULL DEFAULT '', url TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'unknown', checked REAL,
+  UNIQUE(source_id, url));
+CREATE INDEX IF NOT EXISTS ch_name ON channels(name);
+CREATE INDEX IF NOT EXISTS ch_status ON channels(status);
+"""
+
+DEFAULT_SOURCES = [
+    ("iptv-org (all channels)", "https://iptv-org.github.io/iptv/index.m3u", None),
+    ("Free-TV (curated free channels)", "https://raw.githubusercontent.com/Free-TV/IPTV/master/playlist.m3u8", None),
+]
+
+def _mjh(service, label, regions):
+    """i.mjh.nz community lists of free ad-supported (FAST) channels, one per region."""
+    return [(label, f"{label} ({r.upper()})", f"https://i.mjh.nz/{service}/{r}.m3u8",
+             f"https://i.mjh.nz/{service}/{r}.xml.gz") for r in regions]
+
+
+# One-click suggestions in the web app: (group, name, playlist URL, guide URL or None).
+# Third-party lists that can change or disappear; none are enabled until the user adds them.
+PRESETS = (
+    [("Curated free TV", "Free-TV (curated free channels)",
+      "https://raw.githubusercontent.com/Free-TV/IPTV/master/playlist.m3u8", None),
+     ("Curated free TV", "Free-TV USA", "https://raw.githubusercontent.com/Free-TV/IPTV/master/playlists/playlist_usa.m3u8", None),
+     ("Curated free TV", "Free-TV UK", "https://raw.githubusercontent.com/Free-TV/IPTV/master/playlists/playlist_uk.m3u8", None),
+     ("Curated free TV", "Open IPTV Italy", "https://raw.githubusercontent.com/xN1ckuz/OpenIPTVItaly/refs/heads/main/OpenIPTVItaly_No_EPG.m3u", None),
+     ("Curated free TV", "Nexonic (legal free channels)", "https://nexonic-technologies.github.io/nexonic-iptv/playlists/all.m3u", None)]
+    + _mjh("PlutoTV", "Pluto TV", ["us", "ca", "gb", "de", "fr", "es", "it", "mx", "br"])
+    + _mjh("SamsungTVPlus", "Samsung TV Plus", ["us", "ca", "gb", "de", "fr", "es", "it", "in", "kr"])
+    + _mjh("Plex", "Plex free channels", ["us", "ca", "gb", "au", "mx", "es", "fr"])
+    + _mjh("Roku", "Roku Channel", ["all"])
+    + _mjh("PBS", "PBS stations", ["all"])
+)
+
+
+def data_dir():
+    base = os.environ.get("APPDATA") or os.path.expanduser("~")
+    d = os.path.join(base, "IPTVScraper")
+    os.makedirs(d, exist_ok=True)
+    return d
+
+
+class Store:
+    def __init__(self, path=None):
+        self.lock = threading.RLock()
+        self.db = sqlite3.connect(path or os.path.join(data_dir(), "channels.db"),
+                                  check_same_thread=False)
+        self.db.row_factory = sqlite3.Row
+        self.db.execute("PRAGMA foreign_keys=ON")
+        self.db.executescript(SCHEMA)
+        if not self.db.execute("SELECT 1 FROM sources").fetchone():
+            for n, u, e in DEFAULT_SOURCES:
+                self.add_source(n, u, e)
+
+    def _q(self, sql, args=(), commit=False):
+        with self.lock:
+            cur = self.db.execute(sql, args)
+            rows = cur.fetchall()
+            if commit:
+                self.db.commit()
+            return rows
+
+    # sources
+    def add_source(self, name, url, epg=None):
+        self._q("INSERT OR IGNORE INTO sources(name,url,epg) VALUES(?,?,?)", (name, url, epg), True)
+        return self._q("SELECT id FROM sources WHERE url=?", (url,))[0]["id"]
+
+    def sources(self):
+        out = []
+        for r in self._q("SELECT * FROM sources ORDER BY id"):
+            d = dict(r)
+            d["count"] = self._q("SELECT COUNT(*) c FROM channels WHERE source_id=?", (r["id"],))[0]["c"]
+            out.append(d)
+        return out
+
+    def presets(self):
+        have = {r["url"] for r in self._q("SELECT url FROM sources")}
+        return [{"group": g, "name": n, "url": u, "epg": e, "added": u in have} for g, n, u, e in PRESETS]
+
+    def delete_source(self, sid):
+        self._q("DELETE FROM sources WHERE id=?", (sid,), True)
+
+    def set_enabled(self, sid, on):
+        self._q("UPDATE sources SET enabled=? WHERE id=?", (1 if on else 0, sid), True)
+
+    def set_source_result(self, sid, error=None):
+        self._q("UPDATE sources SET updated=?, error=? WHERE id=?", (time.time(), error, sid), True)
+
+    def replace_channels(self, sid, channels):
+        """Upsert the given channels; drop ones no longer listed. Keeps test results."""
+        with self.lock:
+            urls = {c.url for c in channels}
+            self.db.executemany(
+                "INSERT INTO channels(source_id,name,grp,logo,tvg_id,url) VALUES(?,?,?,?,?,?) "
+                "ON CONFLICT(source_id,url) DO UPDATE SET name=excluded.name, grp=excluded.grp, "
+                "logo=excluded.logo, tvg_id=excluded.tvg_id",
+                [(sid, c.name, c.group, c.logo, c.tvg_id, c.url) for c in channels])
+            old = self.db.execute("SELECT id,url FROM channels WHERE source_id=?", (sid,)).fetchall()
+            self.db.executemany("DELETE FROM channels WHERE id=?",
+                                [(r["id"],) for r in old if r["url"] not in urls])
+            self.db.commit()
+
+    # channels
+    @staticmethod
+    def _where(q="", group="", status="", ids=None):
+        cond, args = ["s.enabled=1"], []
+        for w in (q or "").lower().split():
+            cond.append("(LOWER(c.name) LIKE ? ESCAPE '\\' OR LOWER(c.grp) LIKE ? ESCAPE '\\')")
+            like = "%" + w.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+            args += [like, like]
+        if group:
+            cond.append("c.grp=?")
+            args.append(group)
+        if status in ("ok", "dead", "unknown"):
+            cond.append("c.status=?")
+            args.append(status)
+        if ids:
+            cond.append("c.id IN (%s)" % ",".join("?" * len(ids)))
+            args += list(ids)
+        return " AND ".join(cond), args
+
+    def query(self, q="", group="", status="", limit=200, offset=0, ids=None):
+        where, args = self._where(q, group, status, ids)
+        base = "FROM channels c JOIN sources s ON s.id=c.source_id WHERE " + where
+        total = self._q("SELECT COUNT(*) n " + base, args)[0]["n"]
+        rows = self._q("SELECT c.* " + base + " GROUP BY c.url ORDER BY c.name COLLATE NOCASE "
+                       "LIMIT ? OFFSET ?", args + [limit, offset])
+        return [dict(r) for r in rows], total
+
+    def groups(self):
+        return [r["grp"] for r in self._q(
+            "SELECT DISTINCT c.grp FROM channels c JOIN sources s ON s.id=c.source_id "
+            "WHERE s.enabled=1 AND c.grp<>'' ORDER BY c.grp COLLATE NOCASE")]
+
+    def set_status(self, updates):
+        with self.lock:
+            now = time.time()
+            self.db.executemany("UPDATE channels SET status=?, checked=? WHERE url=?",
+                                [(st, now, url) for url, st in updates])
+            self.db.commit()
+
+    def enabled_epgs(self):
+        return [r["epg"] for r in self._q("SELECT epg FROM sources WHERE enabled=1 AND epg IS NOT NULL")]
+
+    def stats(self):
+        r = self._q("SELECT COUNT(*) total, SUM(status='ok') ok, SUM(status='dead') dead "
+                    "FROM channels c JOIN sources s ON s.id=c.source_id WHERE s.enabled=1")[0]
+        return {"total": r["total"] or 0, "ok": r["ok"] or 0, "dead": r["dead"] or 0}
