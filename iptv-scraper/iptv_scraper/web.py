@@ -1,6 +1,9 @@
 """Local web app: channel database, search, testing and M3U export."""
+import base64
+import hmac
 import json
 import re
+import time
 import threading
 import webbrowser
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -130,7 +133,7 @@ def build_m3u(store, q, group, status):
     return "".join(out)
 
 
-def make_handler(store, jobs):
+def make_handler(store, jobs, password=None):
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *a):
             pass
@@ -151,10 +154,27 @@ def make_handler(store, jobs):
             self._send(code, json.dumps(obj))
 
         def _host_ok(self):
-            # blocks DNS rebinding: only answer requests addressed to localhost
+            if password:  # remote mode: protected by the password instead of the Host check
+                return True
+            # local mode blocks DNS rebinding: only answer requests addressed to localhost
             host = self.headers.get("Host") or ""
             host = host.split("]")[0] + "]" if host.startswith("[") else host.rsplit(":", 1)[0]
             return host in LOCAL_HOSTS
+
+        def _authed(self):
+            if not password:
+                return True
+            try:
+                kind, _, tok = (self.headers.get("Authorization") or "").partition(" ")
+                given = base64.b64decode(tok).decode("utf-8").partition(":")[2]
+                if kind.lower() == "basic" and hmac.compare_digest(given.encode(), password.encode()):
+                    return True
+            except ValueError:
+                pass
+            time.sleep(1)  # slow down guessing
+            self._send(401, "Password required", "text/plain",
+                       {"WWW-Authenticate": 'Basic realm="IPTV Scraper"'})
+            return False
 
         def _params(self, qs):
             p = {k: v[0] for k, v in parse_qs(qs).items()}
@@ -163,6 +183,8 @@ def make_handler(store, jobs):
         def do_GET(self):
             if not self._host_ok():
                 return self._send(403, "Forbidden", "text/plain")
+            if not self._authed():
+                return
             u = urlparse(self.path)
             if u.path == "/":
                 return self._send(200, PAGE, "text/html; charset=utf-8")
@@ -186,6 +208,8 @@ def make_handler(store, jobs):
         def do_POST(self):
             if not self._host_ok():
                 return self._send(403, "Forbidden", "text/plain")
+            if not self._authed():
+                return
             if not (self.headers.get("Content-Type") or "").startswith("application/json"):
                 return self._send(415, "JSON only", "text/plain")  # blocks cross-site form posts
             try:
@@ -231,12 +255,15 @@ def make_handler(store, jobs):
     return Handler
 
 
-def serve(port=8765, open_browser=True, store=None):
+def serve(port=8765, open_browser=True, store=None, host="127.0.0.1", password=None):
     store = store or Store()
     jobs = Jobs()
+    if host not in ("127.0.0.1", "localhost", "::1") and not password:
+        raise SystemExit("Refusing to listen on a network address without a password. "
+                         "Add --password YOUR_PASSWORD (or set IPTV_PASSWORD).")
     for p in range(port, port + 20):
         try:
-            httpd = ThreadingHTTPServer(("127.0.0.1", p), make_handler(store, jobs))
+            httpd = ThreadingHTTPServer((host, p), make_handler(store, jobs, password))
             break
         except OSError:
             continue
@@ -245,8 +272,12 @@ def serve(port=8765, open_browser=True, store=None):
     httpd.daemon_threads = True
     if store.stats()["total"] == 0:  # first run: fetch channels without waiting for a click
         jobs.start("refresh", refresh_job(store))
-    url = f"http://127.0.0.1:{httpd.server_address[1]}/"
+    port = httpd.server_address[1]
+    url = f"http://127.0.0.1:{port}/"
     print(f"IPTV Scraper is running at {url}\nClose this window to quit.")
+    if host not in ("127.0.0.1", "localhost", "::1"):
+        print(f"Remote access is ON (port {port}). Sign in with any user name and your password.\n"
+              "This is plain HTTP: use Tailscale or an HTTPS tunnel rather than a raw port forward.")
     if open_browser:
         def _open():
             if not webbrowser.open(url):

@@ -130,6 +130,9 @@ def build_parser():
     p.add_argument("--feed", metavar="SLUG", help="FastChannels feed to read (with --fastchannels)")
     p.add_argument("--web", action="store_true", help="start the local web app (default when no options are given)")
     p.add_argument("--port", type=int, default=8765, help="web app port (default 8765)")
+    p.add_argument("--host", default="127.0.0.1",
+                   help="address to listen on; use 0.0.0.0 for access from other devices (needs --password)")
+    p.add_argument("--password", help="password for remote access (or set IPTV_PASSWORD)")
     p.add_argument("--auto-save", action="store_true", help="save without asking")
     p.add_argument("--popular-channels", action="store_true", help="show example searches")
     p.add_argument("--version", action="version", version=__version__)
@@ -146,7 +149,7 @@ def main(argv=None):
     query = args.channel
     if args.web or not query:  # no channel given -> web app
         from .web import serve
-        serve(args.port)
+        serve(args.port, host=args.host, password=args.password or os.environ.get("IPTV_PASSWORD"))
         return 0
 
     session = make_session()

@@ -102,3 +102,18 @@ def test_defaults_and_presets():
     st = requests.get(base + "/api/state").json()
     assert [p["added"] for p in st["presets"]] == [True, True, False, False]
     assert [s for s in st["sources"] if s["url"] == pre[1]["url"]][0]["epg"] == pre[1]["epg"]
+
+
+def test_password_protection_and_remote_guard():
+    import pytest
+    store = Store(os.path.join(tempfile.mkdtemp(), "a.db"))
+    app = start(web.make_handler(store, web.Jobs(), password="s3cret"))
+    base = f"http://127.0.0.1:{app.server_address[1]}"
+    r = requests.get(base + "/api/state", headers={"Host": "my.example.com"})
+    assert r.status_code == 401 and "Basic" in r.headers["WWW-Authenticate"]
+    assert requests.get(base + "/api/state", auth=("me", "wrong")).status_code == 401
+    ok = requests.get(base + "/api/state", auth=("me", "s3cret"), headers={"Host": "my.example.com"})
+    assert ok.status_code == 200
+    assert requests.post(base + "/api/refresh", json={}).status_code == 401
+    with pytest.raises(SystemExit):
+        web.serve(port=8990, open_browser=False, store=store, host="0.0.0.0")

@@ -23,6 +23,22 @@ Double-click `iptv-scraper.exe` (or run it with no options). It starts a local s
 
 New installs start with iptv-org and Free-TV. Under Sources, **Suggested** buttons add community-run lists of free ad-supported channels (Pluto TV, Samsung TV Plus, Plex from i.mjh.nz). Those are third-party sites that can change or disappear. Add your own playlist URLs or a FastChannels server under Sources. The server only accepts requests addressed to localhost. Close the console window to quit.
 
+## Access from other devices or outside your network
+
+By default the app only listens on your own PC. To reach it from your phone or from outside the house:
+
+```bat
+iptv-scraper.exe --host 0.0.0.0 --password YOUR_PASSWORD
+```
+
+It refuses to start on a network address without a password. Sign in with any user name and that password. You can set the `IPTV_PASSWORD` environment variable instead of typing it on the command line.
+
+- **At home (same Wi-Fi):** open `http://<your-PC-ip>:8765/`. Windows may ask to allow the app through the firewall, or run once as admin: `netsh advfirewall firewall add rule name="IPTV Scraper" dir=in action=allow protocol=TCP localport=8765`
+- **From anywhere (recommended):** install [Tailscale](https://tailscale.com) on the PC and your phone, then open `http://<tailscale-name-or-ip>:8765/`. Nothing is exposed to the internet and no router changes are needed.
+- **Router port forwarding:** possible but not recommended. The connection is plain HTTP, so the password travels unencrypted. If you do it, put it behind an HTTPS tunnel or reverse proxy and use a long password.
+
+The password protects everything, including the playlist link. VLC and Kodi can use `http://user:password@host:8765/export.m3u?status=ok`.
+
 ## Command line
 
 ```bat
