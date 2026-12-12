@@ -80,9 +80,15 @@ def refresh_job(store):
                 break
             job.update(message=f"Downloading {s['name']} (large lists can take a minute)...")
             try:
-                store.replace_channels(s["id"], parse_m3u(download(session, s["url"])))
+                text = download(session, s["url"])
+                channels = parse_m3u(text)
+                if not channels:
+                    start = " ".join(text[:80].split())
+                    raise ValueError(f"Downloaded {len(text):,} characters but found no channels. "
+                                     f"It starts with: {start!r}")
+                store.replace_channels(s["id"], channels)
                 store.set_source_result(s["id"])
-            except requests.RequestException as e:
+            except (requests.RequestException, ValueError) as e:
                 failed += 1
                 store.set_source_result(s["id"], str(e)[:300])
             job.bump(True)

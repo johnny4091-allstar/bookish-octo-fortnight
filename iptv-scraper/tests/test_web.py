@@ -69,3 +69,22 @@ def test_rejects_foreign_host_and_form_posts():
     base = f"http://127.0.0.1:{app.server_address[1]}"
     assert requests.get(base + "/api/state", headers={"Host": "evil.example"}).status_code == 403
     assert requests.post(base + "/api/refresh", data="x=1").status_code == 415
+
+
+def test_refresh_reports_non_playlist():
+    class Junk(BaseHTTPRequestHandler):
+        def log_message(self, *a): pass
+        def do_GET(self):
+            self.send_response(200); self.end_headers(); self.wfile.write(b"<html>Blocked by firewall</html>")
+    junk = start(Junk)
+    store = Store(os.path.join(tempfile.mkdtemp(), "j.db"))
+    for s in store.sources():
+        store.delete_source(s["id"])
+    store.add_source("junk", f"http://127.0.0.1:{junk.server_address[1]}/x.m3u")
+    jobs = web.Jobs(); jobs.start("refresh", web.refresh_job(store))
+    import time
+    while jobs.snapshot()["running"]:
+        time.sleep(0.05)
+    err = store.sources()[0]["error"]
+    assert "no channels" in err and "Blocked by firewall" in err
+    assert "failed" in jobs.snapshot()["message"]
