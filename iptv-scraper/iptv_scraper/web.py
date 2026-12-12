@@ -149,8 +149,9 @@ def test_job(store, q, group, status, limit, ids, kind=""):
         try:
             for fut in as_completed(futures):
                 good = fut.result()
-                pending.append((futures[fut], "ok" if good else "dead"))
-                job.bump(good)
+                if good is not None:  # inconclusive: keep the old status instead of guessing "dead"
+                    pending.append((futures[fut], "ok" if good else "dead"))
+                job.bump(bool(good))
                 if len(pending) >= 25:
                     store.set_status(pending)
                     pending = []

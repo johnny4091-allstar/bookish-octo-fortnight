@@ -90,21 +90,59 @@ def search(channels, query):
     return out
 
 
-def test_stream(session, url, timeout=15):
-    """Return True if the URL answers and looks like a playable stream."""
-    try:
-        with session.get(url, timeout=timeout, stream=True) as r:
-            if r.status_code != 200:
-                return False
-            ctype = r.headers.get("Content-Type", "").lower()
-            chunk = next(r.iter_content(chunk_size=2048), b"")
-            if not chunk:
-                return False
-            if b"#EXTM3U" in chunk[:64]:
+def _probe(session, url, timeout, depth=0):
+    """One attempt. True = plays, False = definitely dead, None = couldn't tell."""
+    with session.get(url, timeout=timeout, stream=True) as r:
+        code = r.status_code
+        if code in (404, 410):
+            return False
+        if code not in (200, 206):
+            return None  # 403/429/5xx etc: often rate limiting or geo/UA rules, not proof it is dead
+        ctype = r.headers.get("Content-Type", "").lower()
+        chunk = next(r.iter_content(chunk_size=65536), b"")
+        if not chunk:
+            return None
+        head = chunk[:512].lstrip(b"\xef\xbb\xbf \r\n\t")
+        if head.startswith(b"#EXTM3U"):
+            text = chunk.decode("utf-8", "ignore")
+            lines = [l.strip() for l in text.splitlines()]
+            if "#EXT-X-ENDLIST" in text and "#EXT-X-STREAM-INF" not in text:
                 return True
-            return not ctype.startswith("text/html")
-    except (requests.RequestException, StopIteration):
-        return False
+            if depth < 2:
+                from urllib.parse import urljoin
+                for i, l in enumerate(lines):
+                    if l.startswith("#EXT-X-STREAM-INF"):
+                        # master playlist: make sure its first variant actually answers
+                        for nxt in lines[i + 1:]:
+                            if nxt and not nxt.startswith("#"):
+                                return _probe(session, urljoin(r.url, nxt), timeout, depth + 1)
+                        break
+            return True
+        if ctype.startswith("text/html") or head[:1] == b"<":
+            return False  # a web page / block page, not a stream
+        return True
+
+
+def test_stream(session, url, timeout=(10, 20), attempts=2):
+    """True = plays, False = definitely dead, None = inconclusive (timeout, rate limit, ...).
+
+    Only clear failures count as dead, so a slow server or a busy network never
+    wrongly marks a working channel as dead.
+    """
+    result = None
+    for _ in range(attempts):
+        try:
+            result = _probe(session, url, timeout)
+        except requests.exceptions.ConnectionError as e:
+            msg = str(e).lower()
+            result = False if ("name or service" in msg or "getaddrinfo" in msg
+                               or "refused" in msg or "no address" in msg
+                               or "failed to resolve" in msg) else None
+        except (requests.RequestException, StopIteration):
+            result = None
+        if result is not None:
+            return result
+    return result
 
 
 def validate(session, candidates, needed):
