@@ -128,6 +128,8 @@ def build_parser():
     p.add_argument("--fastchannels", metavar="HOST[:PORT]",
                    help="use a FastChannels server as the playlist source (default port 5523)")
     p.add_argument("--feed", metavar="SLUG", help="FastChannels feed to read (with --fastchannels)")
+    p.add_argument("--web", action="store_true", help="start the local web app (default when no options are given)")
+    p.add_argument("--port", type=int, default=8765, help="web app port (default 8765)")
     p.add_argument("--auto-save", action="store_true", help="save without asking")
     p.add_argument("--popular-channels", action="store_true", help="show example searches")
     p.add_argument("--version", action="version", version=__version__)
@@ -135,7 +137,12 @@ def build_parser():
 
 
 def main(argv=None):
+    argv = sys.argv[1:] if argv is None else argv
     args = build_parser().parse_args(argv)
+    if args.web or not argv:
+        from .web import serve
+        serve(args.port)
+        return 0
     if args.popular_channels:
         print("Popular searches:\n  " + "\n  ".join(POPULAR))
         return 0
@@ -174,7 +181,3 @@ def run():
         sys.exit(main())
     except KeyboardInterrupt:
         sys.exit(130)
-    finally:
-        # keep the window open when double-clicked from Explorer
-        if getattr(sys, "frozen", False) and len(sys.argv) == 1:
-            input("\nPress Enter to close...")

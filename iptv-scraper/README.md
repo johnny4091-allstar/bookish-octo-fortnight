@@ -12,7 +12,18 @@ build_windows.bat
 
 This produces `dist\iptv-scraper.exe`. The GitHub Actions workflow `windows-build.yml` also builds it on every push and uploads it as an artifact.
 
-## Use
+## Web app (default)
+
+Double-click `iptv-scraper.exe` (or run it with no options). It starts a local server on `127.0.0.1:8765` and opens your browser:
+
+1. **Refresh sources** downloads the playlists into a local database (`%APPDATA%\IPTVScraper\channels.db`). iptv-org is added by default.
+2. Search by name, group or status.
+3. **Test matching channels** checks the matching streams in parallel (up to the number you set). Results are stored, so you only test once.
+4. **Download M3U** saves the current search, or **Copy playlist URL** gives a link for VLC/Kodi that stays live while the app runs. Set status to "Working" to export tested links only.
+
+Add your own playlist URLs or a FastChannels server under Sources. The server only accepts requests addressed to localhost. Close the console window to quit.
+
+## Command line
 
 ```bat
 iptv-scraper.exe -c "bbc" -n 5
@@ -21,7 +32,7 @@ iptv-scraper.exe -c "sports" -s https://example.com/my-playlist.m3u
 iptv-scraper.exe --popular-channels
 ```
 
-Double-click the exe for interactive mode. Ctrl+C stops testing and saves what was found so far.
+Run with `--web` to start the web app, or with any option below for the command line. Ctrl+C stops testing and saves what was found so far.
 
 | Option | Meaning |
 |---|---|
@@ -31,6 +42,7 @@ Double-click the exe for interactive mode. Ctrl+C stops testing and saves what w
 | `-d, --outdir` | output folder (default `playlists`) |
 | `-s, --source` | playlist URL, repeatable (replaces the default) |
 | `--auto-save` | don't ask before saving |
+| `--web`, `--port` | start the web app (default port 8765) |
 
 Output goes to `playlists\DD-MM-YYYY\HH-MM-SS-AM NAME.m3u`.
 
