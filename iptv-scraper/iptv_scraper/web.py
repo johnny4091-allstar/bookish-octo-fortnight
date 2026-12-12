@@ -6,10 +6,11 @@ import re
 import sys
 import time
 import threading
+import uuid
 import webbrowser
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, quote, urlparse
 
 import requests
 
@@ -17,10 +18,11 @@ from .cli import WORKERS, fastchannels_urls, firewall_request, make_session, tes
 from . import icon as appicon
 from .m3u import Channel, parse_epg_url, parse_m3u
 from .store import Store
-from . import __version__, autostart, settings, updater
+from . import __version__, autostart, settings, updater, xtream
 from .web_ui import PAGE
 
 MAX_TEST = 5000
+MAX_BODY = 64 * 1024 * 1024
 LOCAL_HOSTS = {"127.0.0.1", "localhost", "[::1]"}
 
 
@@ -91,9 +93,32 @@ def download(session, url, tries=3):
     raise last
 
 
-def refresh_job(store):
+def _refresh_one(store, session, s):
+    """Download one source into the database. Raises on failure."""
+    if s["type"] == "xtream":
+        _, cfg = store.source_config(s["id"])
+        store.set_snapshot(s["id"], xtream.fetch_account(session, cfg["host"], cfg["username"], cfg["password"]))
+        channels = xtream.fetch_channels(session, cfg["host"], cfg["username"], cfg["password"],
+                                         live=cfg.get("live", True), movies=cfg.get("movies", False))
+        if not channels:
+            raise ValueError("The account signed in but returned no channels for the selected content types.")
+        store.replace_channels(s["id"], channels)
+        return
+    text = download(session, s["url"])
+    channels = parse_m3u(text)
+    if not channels:
+        start = " ".join(text[:80].split())
+        raise ValueError(f"Downloaded {len(text):,} characters but found no channels. It starts with: {start!r}")
+    store.replace_channels(s["id"], channels)
+    if parse_epg_url(text):
+        store.set_epg_if_missing(s["id"], parse_epg_url(text))
+
+
+def refresh_job(store, only=None):
     def run(job):
-        sources = [s for s in store.sources() if s["enabled"]]
+        # uploaded files have no address to re-download, so they are skipped
+        sources = [s for s in store.sources()
+                   if s["enabled"] and s["type"] != "file" and (only is None or s["id"] == only)]
         job.update(total=len(sources))
         session = make_session()
         failed = 0
@@ -102,28 +127,21 @@ def refresh_job(store):
                 break
             job.update(message=f"Downloading {s['name']} (large lists can take a minute)...")
             try:
-                text = download(session, s["url"])
-                channels = parse_m3u(text)
-                if not channels:
-                    start = " ".join(text[:80].split())
-                    raise ValueError(f"Downloaded {len(text):,} characters but found no channels. "
-                                     f"It starts with: {start!r}")
-                store.replace_channels(s["id"], channels)
-                if parse_epg_url(text):
-                    store.set_epg_if_missing(s["id"], parse_epg_url(text))
+                _refresh_one(store, session, s)
                 store.set_source_result(s["id"])
-            except (requests.RequestException, ValueError) as e:
+            except (requests.RequestException, ValueError, xtream.XtreamError) as e:
                 failed += 1
-                store.set_source_result(s["id"], friendly_error(e) if isinstance(e, requests.RequestException) else str(e)[:300])
+                store.set_source_result(s["id"], friendly_error(e) if isinstance(e, requests.RequestException)
+                                        else str(e)[:300])
             job.bump(True)
         job.update(message="Sources refreshed." if not failed else
                    f"{failed} source(s) failed to download - see the red error under Sources.")
     return run
 
 
-def test_job(store, q, group, status, limit, ids):
+def test_job(store, q, group, status, limit, ids, kind=""):
     def run(job):
-        rows, _ = store.query(q, group, status, limit=limit, ids=ids)
+        rows, _ = store.query(q, group, status, limit=limit, ids=ids, kind=kind)
         job.update(total=len(rows), message="Testing streams...")
         session = make_session()
         pending, pool = [], ThreadPoolExecutor(max_workers=WORKERS)
@@ -145,8 +163,8 @@ def test_job(store, q, group, status, limit, ids):
     return run
 
 
-def build_m3u(store, q, group, status):
-    rows, _ = store.query(q, group, status, limit=1_000_000)
+def build_m3u(store, q, group, status, kind=""):
+    rows, _ = store.query(q, group, status, limit=1_000_000, kind=kind)
     epgs = ",".join(store.enabled_epgs())
     out = [f'#EXTM3U url-tvg="{epgs}"\r\n' if epgs else "#EXTM3U\r\n"]
     for r in rows:
@@ -273,7 +291,7 @@ def make_handler(store, jobs, password=None, ctl=None):
 
         def _params(self, qs):
             p = {k: v[0] for k, v in parse_qs(qs).items()}
-            return (p.get("q", ""), p.get("group", ""), p.get("status", ""))
+            return (p.get("q", ""), p.get("group", ""), p.get("status", ""), p.get("kind", ""))
 
         def do_GET(self):
             if not self._host_ok():
@@ -295,16 +313,27 @@ def make_handler(store, jobs, password=None, ctl=None):
                 info = updater.cached() or updater.check()
                 return self._json(dict(info, can_install=updater.can_self_update()))
             if u.path == "/api/channels":
-                q, g, st = self._params(u.query)
+                q, g, st, kd = self._params(u.query)
                 p = parse_qs(u.query)
                 limit = min(int(p.get("limit", ["200"])[0]), 1000)
                 offset = max(int(p.get("offset", ["0"])[0]), 0)
-                rows, total = store.query(q, g, st, limit, offset)
+                rows, total = store.query(q, g, st, limit, offset, kind=kd)
                 return self._json({"rows": rows, "total": total})
             if u.path == "/export.m3u":
-                q, g, st = self._params(u.query)
-                return self._send(200, build_m3u(store, q, g, st), "audio/x-mpegurl; charset=utf-8",
+                q, g, st, kd = self._params(u.query)
+                return self._send(200, build_m3u(store, q, g, st, kd), "audio/x-mpegurl; charset=utf-8",
                                   {"Content-Disposition": 'attachment; filename="playlist.m3u"'})
+            if u.path == "/channel.m3u":  # one channel as a playlist: opens in the default player
+                try:
+                    ch = store.channel(int(parse_qs(u.query).get("id", ["0"])[0]))
+                except ValueError:
+                    ch = None
+                if not ch:
+                    return self._send(404, "Not found", "text/plain")
+                one = Channel(ch["name"], ch["url"], ch["grp"], ch["logo"], ch["tvg_id"]).to_m3u()
+                name = re.sub(r"[^A-Za-z0-9 ._-]", "_", ch["name"])[:60] or "channel"
+                return self._send(200, "#EXTM3U\r\n" + one.replace("\n", "\r\n"), "audio/x-mpegurl; charset=utf-8",
+                                  {"Content-Disposition": f'attachment; filename="{name}.m3u"'})
             self._send(404, "Not found", "text/plain")
 
         def do_POST(self):
@@ -316,11 +345,61 @@ def make_handler(store, jobs, password=None, ctl=None):
                 return self._send(415, "JSON only", "text/plain")  # blocks cross-site form posts
             try:
                 n = int(self.headers.get("Content-Length") or 0)
-                body = json.loads(self.rfile.read(min(n, 1_000_000)) or b"{}")
+                if n > MAX_BODY:
+                    return self._json({"error": "That file is too large (limit 64 MB)."}, 413)
+                body = json.loads(self.rfile.read(n) or b"{}")
             except ValueError:
                 return self._json({"error": "bad json"}, 400)
             path = urlparse(self.path).path
 
+            if path == "/api/xtream":
+                user, pw = str(body.get("username", "")).strip(), str(body.get("password", ""))
+                if not user or not pw:
+                    return self._json({"error": "Enter the user name and password from your provider."}, 400)
+                live, movies = bool(body.get("live", True)), bool(body.get("movies", False))
+                if not (live or movies):
+                    return self._json({"error": "Choose at least one of Live TV or Movies."}, 400)
+                try:
+                    base = xtream.normalize_host(str(body.get("host", "")))
+                    snap = xtream.fetch_account(make_session(), base, user, pw)
+                except xtream.XtreamError as e:
+                    return self._json({"error": str(e)}, 400)
+                hostport = urlparse(base).netloc
+                cfg = {"host": base, "username": user, "password": pw, "live": live, "movies": movies}
+                sid = store.add_source(str(body.get("name", "")).strip()[:100] or f"Xtream {user}@{hostport}",
+                                       f"xtream://{quote(user, safe='')}@{hostport}", None, "xtream", cfg)
+                store.update_config(sid, **cfg)
+                store.set_snapshot(sid, snap)
+                return self._json({"id": sid, "snapshot": snap,
+                                   "started": jobs.start("refresh", refresh_job(store, only=sid))})
+            m = re.fullmatch(r"/api/xtream/(\d+)/(snapshot|options)", path)
+            if m:
+                sid, act = int(m.group(1)), m.group(2)
+                kind, cfg = store.source_config(sid)
+                if kind != "xtream":
+                    return self._json({"error": "Not an Xtream account."}, 404)
+                if act == "options":
+                    live, movies = bool(body.get("live", cfg.get("live"))), bool(body.get("movies", cfg.get("movies")))
+                    if not (live or movies):
+                        return self._json({"error": "Choose at least one of Live TV or Movies."}, 400)
+                    store.update_config(sid, live=live, movies=movies)
+                    return self._json({"ok": True})
+                try:
+                    snap = xtream.fetch_account(make_session(), cfg["host"], cfg["username"], cfg["password"])
+                except xtream.XtreamError as e:
+                    return self._json({"error": str(e)}, 400)
+                store.set_snapshot(sid, snap)
+                return self._json({"snapshot": snap})
+            if path == "/api/sources/file":
+                content = str(body.get("content", ""))
+                channels = parse_m3u(content)
+                if not channels:
+                    return self._json({"error": "No channels were found in that file. Is it an .m3u playlist?"}, 400)
+                name = str(body.get("name", "")).strip()[:100] or "Uploaded playlist"
+                sid = store.add_source(name, f"file://{uuid.uuid4().hex}", parse_epg_url(content), "file")
+                store.replace_channels(sid, channels)
+                store.set_source_result(sid)
+                return self._json({"id": sid, "count": len(channels)})
             if path == "/api/sources":
                 url = str(body.get("url", "")).strip()
                 epg = None
@@ -342,12 +421,14 @@ def make_handler(store, jobs, password=None, ctl=None):
                     store.set_enabled(sid, act == "enable")
                 return self._json({"ok": True})
             if path == "/api/refresh":
-                return self._json({"started": jobs.start("refresh", refresh_job(store))})
+                only = body.get("id")
+                return self._json({"started": jobs.start("refresh", refresh_job(
+                    store, only=int(only) if str(only).isdigit() else None))})
             if path == "/api/test":
                 limit = max(1, min(int(body.get("limit", 500)), MAX_TEST))
                 ids = [int(i) for i in body.get("ids", [])][:MAX_TEST] or None
                 run = test_job(store, str(body.get("q", "")), str(body.get("group", "")),
-                               str(body.get("status", "")), limit, ids)
+                               str(body.get("status", "")), limit, ids, str(body.get("kind", "")))
                 return self._json({"started": jobs.start("test", run)})
             if path == "/api/update/apply":
                 if not updater.can_self_update():

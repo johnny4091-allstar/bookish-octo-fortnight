@@ -12,6 +12,7 @@ class Channel:
     group: str = ""
     logo: str = ""
     tvg_id: str = ""
+    kind: str = "live"  # live | movie
 
     def to_m3u(self):
         attrs = f'tvg-id="{self.tvg_id}" tvg-logo="{self.logo}" group-title="{self.group}"'

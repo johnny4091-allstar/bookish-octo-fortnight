@@ -21,7 +21,7 @@ nav{display:flex;gap:4px}nav button{background:transparent;border:0;border-radiu
 nav button[aria-current=page]{background:var(--panel2);color:var(--fg);font-weight:600}
 .right{margin-left:auto;display:flex;align-items:center;gap:10px;color:var(--mut)}
 main{max-width:1180px;margin:0 auto;padding:18px 20px 60px}
-section[hidden]{display:none}
+[hidden]{display:none!important}
 .card{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:16px;margin-bottom:16px}
 .card h2{margin:0 0 4px;font-size:15px}.card p.sub{margin:0 0 12px;color:var(--mut)}
 .row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}.row.grow>*:first-child{flex:1}.row.grow>input{min-width:180px}
@@ -52,7 +52,10 @@ td.url{max-width:280px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap
 .addr{display:inline-flex;gap:6px;align-items:center;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:4px 6px 4px 10px;margin:4px 6px 0 0;font-family:ui-monospace,Consolas,monospace;font-size:13px}
 .addr button{padding:2px 8px;min-height:26px}
 .chips{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0 14px}.chips button{border-radius:999px;padding:5px 12px;min-height:32px}
-.mut{color:var(--mut)}.hint{color:var(--mut);font-size:13px;margin-top:8px}
+.acct{display:flex;flex-wrap:wrap;gap:6px 18px;margin-top:8px;padding:10px 12px;background:var(--bg);border:1px solid var(--line);border-radius:8px}.acct div{min-width:120px}.acct span{display:block;color:var(--mut);font-size:11px;text-transform:uppercase;letter-spacing:.05em}.acct b{font-weight:600}
+.actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:8px}.actions label{display:inline-flex;gap:8px;align-items:center;color:var(--mut)}.addpanel{margin-top:14px}.addpanel .row{margin-bottom:10px}
+button.play{padding:4px 12px;min-height:30px}
+.ok-text{color:var(--ok)}.bad-text{color:var(--bad)}.mut{color:var(--mut)}.hint{color:var(--mut);font-size:13px;margin-top:8px}
 #toasts{position:fixed;right:16px;bottom:16px;display:flex;flex-direction:column;gap:8px;z-index:60;max-width:min(420px,calc(100vw - 32px))}
 .toast{background:var(--panel);border:1px solid var(--line);border-left:4px solid var(--acc);border-radius:8px;padding:10px 14px;box-shadow:0 6px 24px #0006}
 .toast.bad{border-left-color:var(--bad)}.toast.ok{border-left-color:var(--ok)}
@@ -77,9 +80,10 @@ dialog::backdrop{background:#0009}dialog h3{margin:0 0 8px}dialog .row{justify-c
 <section id="tab-channels" hidden>
  <div class="stats"><div class="stat"><b id="s-total">0</b><span>Channels</span></div><div class="stat ok"><b id="s-ok">0</b><span>Working</span></div><div class="stat bad"><b id="s-dead">0</b><span>Dead</span></div></div>
  <div class="card">
-  <div class="row grow"><input type="search" id="q" placeholder="Search channels, e.g. bbc news" aria-label="Search channels">
+  <div class="row grow"><input type="search" id="q" placeholder="Search all channels and movies (press / to jump here)" aria-label="Search channels">
    <select id="group" aria-label="Group"><option value="">All groups</option></select>
-   <div class="seg" id="status" role="group" aria-label="Status"><button data-v="" aria-pressed="true">All</button><button data-v="ok" aria-pressed="false">Working</button><button data-v="dead" aria-pressed="false">Dead</button><button data-v="unknown" aria-pressed="false">Untested</button></div></div>
+   <div class="seg" id="status" role="group" aria-label="Status"><button data-v="" aria-pressed="true">All</button><button data-v="ok" aria-pressed="false">Working</button><button data-v="dead" aria-pressed="false">Dead</button><button data-v="unknown" aria-pressed="false">Untested</button></div>
+   <div class="seg" id="kind" role="group" aria-label="Type"><button data-v="" aria-pressed="true">All types</button><button data-v="live" aria-pressed="false">Live TV</button><button data-v="movie" aria-pressed="false">Movies</button></div></div>
   <div class="row" style="margin-top:12px">
    <button id="test" class="primary">Test these channels</button>
    <select id="limit" aria-label="How many to test"><option value="100">up to 100</option><option value="300" selected>up to 300</option><option value="1000">up to 1,000</option><option value="3000">up to 3,000</option></select>
@@ -87,7 +91,7 @@ dialog::backdrop{background:#0009}dialog h3{margin:0 0 8px}dialog .row{justify-c
    <button id="dl">Download playlist</button><button id="copy">Copy playlist link</button></div>
   <p class="hint">Testing checks the channels shown by the current search and filters. The playlist uses the same filters; choose <b>Working</b> to export only tested links.</p>
  </div>
- <div class="card" style="padding:0;overflow:hidden"><table><thead><tr><th>Channel</th><th>Group</th><th>Status</th><th>Stream</th></tr></thead><tbody id="rows"></tbody></table>
+ <div class="card" style="padding:0;overflow:hidden"><table><thead><tr><th>Channel</th><th>Group</th><th>Status</th><th>Stream</th><th></th></tr></thead><tbody id="rows"></tbody></table>
   <div id="empty" class="empty" hidden></div></div>
  <div class="row" style="justify-content:center"><button id="more" hidden>Show more</button></div>
 </section>
@@ -95,10 +99,20 @@ dialog::backdrop{background:#0009}dialog h3{margin:0 0 8px}dialog .row{justify-c
 <section id="tab-sources" hidden>
  <div class="card"><div class="row"><div style="flex:1"><h2>Your sources</h2><p class="sub" style="margin:0">Playlists the channel list is built from. Turn one off to hide its channels.</p></div><button id="refresh" class="primary">Refresh all</button></div>
   <div id="sources" style="margin-top:8px"></div></div>
- <div class="card"><h2>Add a playlist</h2><p class="sub">Any link to an .m3u or .m3u8 playlist.</p>
-  <div class="row grow"><input type="text" id="sname" placeholder="Name (optional)" style="max-width:240px"><input type="url" id="surl" placeholder="https://example.com/playlist.m3u"><button id="addsrc">Add</button></div>
-  <h2 style="margin-top:18px">Add a FastChannels server</h2><p class="sub">Reads the playlist and guide from your own FastChannels install.</p>
-  <div class="row grow"><input type="text" id="fchost" placeholder="Server, e.g. 192.168.1.50" style="max-width:260px"><input type="text" id="fcfeed" placeholder="Feed name (optional)"><button id="addfc">Add</button></div></div>
+ <div class="card"><h2>Add a source</h2><p class="sub">Playlists, provider accounts or your own files.</p>
+  <div class="seg" id="addtype" role="group" aria-label="Source type"><button data-v="url" aria-pressed="true">Playlist link</button><button data-v="xtream" aria-pressed="false">Xtream account</button><button data-v="file" aria-pressed="false">Playlist file</button><button data-v="fc" aria-pressed="false">FastChannels</button></div>
+  <div id="add-url" class="addpanel"><div class="row grow"><input type="text" id="sname" placeholder="Name (optional)" style="max-width:240px"><input type="url" id="surl" placeholder="https://example.com/playlist.m3u"><button id="addsrc" class="primary">Add</button></div>
+   <p class="hint">Any link to an .m3u or .m3u8 playlist.</p></div>
+  <div id="add-xtream" class="addpanel" hidden>
+   <div class="row grow"><input type="text" id="xname" placeholder="Name (optional)" style="max-width:240px"><input type="text" id="xhost" placeholder="Server, e.g. provider.example.com:8080" autocapitalize="off" autocorrect="off"></div>
+   <div class="row grow"><input type="text" id="xuser" placeholder="User name" autocomplete="off" autocapitalize="off"><input type="password" id="xpass" placeholder="Password" autocomplete="new-password"></div>
+   <div class="row"><label class="actions" style="margin:0"><span class="sw"><input type="checkbox" id="xlive" checked><i></i></span>Live TV</label><label class="actions" style="margin:0"><span class="sw"><input type="checkbox" id="xmovies"><i></i></span>Movies</label><span style="flex:1"></span><button id="addx" class="primary">Test &amp; save</button></div>
+   <p class="hint">Use the details from your own IPTV provider. The login is stored on this PC only, and playlists you export from an account contain it, so do not share them.</p></div>
+  <div id="add-file" class="addpanel" hidden><div class="row grow"><input type="text" id="fname" placeholder="Name (optional)" style="max-width:240px"><input type="file" id="ffile" accept=".m3u,.m3u8,.txt,audio/x-mpegurl"><button id="addf" class="primary">Upload</button></div>
+   <p class="hint">Channels from the file are added once. Upload it again after you change it.</p></div>
+  <div id="add-fc" class="addpanel" hidden><div class="row grow"><input type="text" id="fchost" placeholder="Server, e.g. 192.168.1.50" style="max-width:260px"><input type="text" id="fcfeed" placeholder="Feed name (optional)"><button id="addfc" class="primary">Add</button></div>
+   <p class="hint">Reads the playlist and guide from your own FastChannels install.</p></div>
+ </div>
  <div class="card"><h2>Suggested sources</h2><p class="sub">Free channel lists run by other people. They can change or disappear, and some only work in their own country.</p>
   <input type="search" id="psearch" placeholder="Filter suggestions, e.g. pluto, uk" aria-label="Filter suggestions" style="width:100%;max-width:360px"><div id="presets"></div></div>
 </section>
@@ -142,13 +156,14 @@ function showTab(name){if(!['channels','sources','settings'].includes(name))name
 document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>showTab(b.dataset.tab));
 
 /* ---- channels ---- */
-let offset=0,total=0,statusVal='',wasRunning=false,pollTimer,deb;
-const qs=()=>new URLSearchParams({q:$('q').value,group:$('group').value,status:statusVal});
+let offset=0,total=0,statusVal='',kindVal='',wasRunning=false,pollTimer,deb;
+const qs=()=>new URLSearchParams({q:$('q').value,group:$('group').value,status:statusVal,kind:kindVal});
 function row(c){const tr=el('tr'),n=el('td',null,'name');
  if(c.logo&&/^https?:/.test(c.logo)){const i=el('img',null,'logo');i.loading='lazy';i.referrerPolicy='no-referrer';i.alt='';i.src=c.logo;i.onerror=()=>i.remove();n.append(i)}
  n.append(el('span',c.name));const s=el('td'),u=el('td',null,'url');s.append(el('span',c.status==='unknown'?'untested':c.status,'pill '+c.status));
  const link=el('span',c.url);link.title=c.url;u.append(link);u.style.cursor='copy';u.onclick=()=>copy(c.url,'Stream link');
- tr.append(n,el('td',c.grp,'mut'),s,u);return tr}
+ const a=el('td'),pb=el('button','Play','play');pb.title='Open in your video player';pb.onclick=()=>{location.href='/channel.m3u?id='+c.id};a.append(pb);
+ tr.append(n,el('td',c.grp,'mut'),s,u,a);return tr}
 async function list(reset){if(reset){offset=0;$('rows').replaceChildren()}
  const r=await api('/api/channels?'+qs()+'&offset='+offset+'&limit=200');if(r.error)return;
  total=r.total;r.rows.forEach(c=>$('rows').append(row(c)));offset+=r.rows.length;
@@ -157,8 +172,10 @@ async function list(reset){if(reset){offset=0;$('rows').replaceChildren()}
 $('q').addEventListener('input',()=>{clearTimeout(deb);deb=setTimeout(()=>list(true),250)});
 $('group').onchange=()=>list(true);
 document.querySelectorAll('#status button').forEach(b=>b.onclick=()=>{statusVal=b.dataset.v;document.querySelectorAll('#status button').forEach(x=>x.setAttribute('aria-pressed',x===b));list(true)});
+document.querySelectorAll('#kind button').forEach(b=>b.onclick=()=>{kindVal=b.dataset.v;document.querySelectorAll('#kind button').forEach(x=>x.setAttribute('aria-pressed',x===b));list(true)});
 $('more').onclick=()=>list(false);
-$('test').onclick=async()=>{const r=await api('/api/test',{q:$('q').value,group:$('group').value,status:statusVal,limit:+$('limit').value});if(r.error)toast(r.error,'bad');else if(!r.started)toast('Another task is already running.');else wasRunning=true;load(false)};
+document.addEventListener('keydown',e=>{const t=e.target.tagName;if((e.key==='/'&&!['INPUT','TEXTAREA','SELECT'].includes(t))||(e.key==='k'&&(e.ctrlKey||e.metaKey))){e.preventDefault();showTab('channels');$('q').focus();$('q').select()}});
+$('test').onclick=async()=>{const r=await api('/api/test',{q:$('q').value,group:$('group').value,status:statusVal,kind:kindVal,limit:+$('limit').value});if(r.error)toast(r.error,'bad');else if(!r.started)toast('Another task is already running.');else wasRunning=true;load(false)};
 $('stop').onclick=async()=>{await api('/api/cancel',{});load(false)};
 $('dl').onclick=()=>{location.href='/export.m3u?'+qs()};
 $('copy').onclick=()=>copy(location.origin+'/export.m3u?'+qs(),'Playlist link');
@@ -166,13 +183,32 @@ $('copy').onclick=()=>copy(location.origin+'/export.m3u?'+qs(),'Playlist link');
 /* ---- sources ---- */
 function renderSources(list){const box=$('sources');box.replaceChildren();
  if(!list.length){box.append(el('div','No sources yet. Add one below.','empty'));return}
- list.forEach(s=>{const r=el('div',null,'src'),m=el('div',null,'meta');m.append(el('b',s.name),el('small',s.url));
-  m.append(el('small',`${s.count.toLocaleString()} channels · updated ${ago(s.updated)}`));if(s.error)m.append(el('div',s.error,'err'));
+ list.forEach(s=>{const r=el('div',null,'src'),m=el('div',null,'meta');m.append(el('b',s.name),el('small',s.type==='xtream'?'Xtream account · '+(s.options.host||''):s.type==='file'?'Uploaded file':s.url));
+  m.append(el('small',`${s.count.toLocaleString()} ${s.count===1?'channel':'channels'} · updated ${ago(s.updated)}`));if(s.error)m.append(el('div',s.error,'err'));
+  if(s.type==='xtream')m.append(account(s));
   const sw=el('label',null,'sw'),cb=el('input');cb.type='checkbox';cb.checked=!!s.enabled;cb.setAttribute('aria-label','Use '+s.name);
   cb.onchange=async()=>{await api(`/api/sources/${s.id}/${cb.checked?'enable':'disable'}`,{});load(true)};sw.append(cb,el('i'));
   const d=el('button','Remove',null);d.className='danger ghost';
   d.onclick=async()=>{if(await ask('Remove source?',`"${s.name}" and its ${s.count.toLocaleString()} channels will be removed from the list.`,'Remove')){await api(`/api/sources/${s.id}/delete`,{});toast('Source removed');load(true)}};
   r.append(sw,m,d);box.append(r)})}
+function fmtDate(ts){return new Date(ts*1000).toLocaleDateString(undefined,{year:'numeric',month:'short',day:'numeric'})}
+function account(s){const w=el('div'),a=el('div',null,'acct'),n=s.snapshot;
+ const f=(k,v,cls)=>{const d=el('div');d.append(el('span',k),el('b',v,cls));a.append(d)};
+ if(n){const st=(n.status||'').toLowerCase();const left=n.expires?Math.ceil((n.expires*1000-Date.now())/864e5):null;
+  f('Account',n.status+(n.trial?' (trial)':''),st==='active'?'ok-text':'bad-text');
+  f('Expires',n.expires?fmtDate(n.expires)+(left!==null?(left<0?' (expired)':` (${left} day${left===1?'':'s'} left)`):''):'No expiry');
+  f('Connections',(n.active_connections??'?')+' of '+(n.max_connections??'?')+' in use');
+  if(n.server&&n.server.timezone)f('Server time zone',n.server.timezone);
+  f('Checked',ago(n.fetched))}
+ else f('Account','Not checked yet');
+ w.append(a);const act=el('div',null,'actions');
+ const rb=el('button','Refresh account info');rb.onclick=async()=>{rb.disabled=true;const r=await api(`/api/xtream/${s.id}/snapshot`,{});if(r.error)toast(r.error,'bad');else toast('Account info updated','ok');load(false)};
+ const mk=(label,key)=>{const l=el('label'),sw=el('span',null,'sw'),cb=el('input');cb.type='checkbox';cb.checked=!!s.options[key];
+  cb.onchange=async()=>{const body={live:key==='live'?cb.checked:!!s.options.live,movies:key==='movies'?cb.checked:!!s.options.movies};
+   const r=await api(`/api/xtream/${s.id}/options`,body);if(r.error){cb.checked=!cb.checked;return toast(r.error,'bad')}
+   toast(label+(cb.checked?' will be included.':' removed.')+' Updating...','ok');const rr=await api('/api/refresh',{id:s.id});if(rr.started)wasRunning=true;load(true)};
+  sw.append(cb,el('i'));l.append(sw,document.createTextNode(label));return l};
+ act.append(rb,mk('Live TV','live'),mk('Movies','movies'));w.append(act);return w}
 let presetData=[];
 function renderPresets(){const box=$('presets'),f=$('psearch').value.toLowerCase().trim();box.replaceChildren();
  const todo=presetData.filter(p=>!p.added&&(!f||(p.name+' '+p.group).toLowerCase().includes(f)));
@@ -181,8 +217,17 @@ function renderPresets(){const box=$('presets'),f=$('psearch').value.toLowerCase
  Object.keys(groups).forEach(g=>{box.append(el('div',g,'mut'));const c=el('div',null,'chips');
   groups[g].forEach(p=>{const b=el('button','+ '+p.name);b.title=p.url;b.onclick=async()=>{b.disabled=true;const r=await api('/api/sources',{name:p.name,url:p.url,epg:p.epg});if(r.error){toast(r.error,'bad');b.disabled=false;return}toast('Added '+p.name+'. Downloading...','ok');if((await api('/api/refresh',{})).started)wasRunning=true;load(true)};c.append(b)});box.append(c)})}
 $('psearch').oninput=renderPresets;
+document.querySelectorAll('#addtype button').forEach(b=>b.onclick=()=>{document.querySelectorAll('#addtype button').forEach(x=>x.setAttribute('aria-pressed',x===b));['url','xtream','file','fc'].forEach(t=>$('add-'+t).hidden=t!==b.dataset.v)});
 $('addsrc').onclick=async()=>{const r=await api('/api/sources',{name:$('sname').value,url:$('surl').value});if(r.error)return toast(r.error,'bad');$('sname').value=$('surl').value='';toast('Source added. Click Refresh all to download it.','ok');load(true)};
 $('addfc').onclick=async()=>{const h=$('fchost').value.trim();if(!h)return toast('Enter the FastChannels server address.','bad');const r=await api('/api/sources',{name:'FastChannels '+h,fastchannels:h,feed:$('fcfeed').value});if(r.error)return toast(r.error,'bad');toast('FastChannels added. Click Refresh all.','ok');load(true)};
+$('addx').onclick=async()=>{const b=$('addx');b.disabled=true;b.textContent='Checking...';
+ const r=await api('/api/xtream',{name:$('xname').value,host:$('xhost').value,username:$('xuser').value.trim(),password:$('xpass').value,live:$('xlive').checked,movies:$('xmovies').checked});
+ b.disabled=false;b.textContent='Test & save';if(r.error)return toast(r.error,'bad');
+ $('xpass').value='';$('xname').value=$('xhost').value=$('xuser').value='';toast('Signed in. Downloading channels...','ok');if(r.started)wasRunning=true;load(true)};
+$('addf').onclick=async()=>{const f=$('ffile').files[0];if(!f)return toast('Choose a playlist file first.','bad');
+ if(f.size>64*1024*1024)return toast('That file is too large (limit 64 MB).','bad');
+ const text=await f.text();const r=await api('/api/sources/file',{name:$('fname').value||f.name.replace(/\.[^.]+$/,''),content:text});
+ if(r.error)return toast(r.error,'bad');$('ffile').value='';$('fname').value='';toast(r.count.toLocaleString()+(r.count===1?' channel':' channels')+' added from the file.','ok');load(true)};
 $('refresh').onclick=async()=>{const r=await api('/api/refresh',{});if(!r.started)toast('Another task is already running.');else wasRunning=true;load(false)};
 
 /* ---- shared state / progress ---- */

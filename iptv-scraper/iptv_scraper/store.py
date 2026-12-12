@@ -1,4 +1,5 @@
 """SQLite channel database."""
+import json
 import os
 import re
 import sqlite3
@@ -69,6 +70,7 @@ class Store:
         self.db.row_factory = sqlite3.Row
         self.db.execute("PRAGMA foreign_keys=ON")
         self.db.executescript(SCHEMA)
+        self._migrate()
         for r in self.db.execute("SELECT id,url FROM sources s WHERE NOT EXISTS "
                                  "(SELECT 1 FROM channels WHERE source_id=s.id)").fetchall():
             if DEAD_URL.match(r["url"]):
@@ -77,6 +79,19 @@ class Store:
         if not self.db.execute("SELECT 1 FROM sources").fetchone():
             for n, u, e in DEFAULT_SOURCES:
                 self.add_source(n, u, e)
+
+    def _migrate(self):
+        """Add columns introduced after version 1.0 to existing databases."""
+        def cols(table):
+            return {r["name"] for r in self.db.execute(f"PRAGMA table_info({table})")}
+        for table, col, ddl in (
+                ("sources", "type", "TEXT NOT NULL DEFAULT 'm3u'"),
+                ("sources", "config", "TEXT"),
+                ("sources", "snapshot", "TEXT"),
+                ("channels", "kind", "TEXT NOT NULL DEFAULT 'live'")):
+            if col not in cols(table):
+                self.db.execute(f"ALTER TABLE {table} ADD COLUMN {col} {ddl}")
+        self.db.commit()
 
     def _q(self, sql, args=(), commit=False):
         with self.lock:
@@ -87,14 +102,33 @@ class Store:
             return rows
 
     # sources
-    def add_source(self, name, url, epg=None):
-        self._q("INSERT OR IGNORE INTO sources(name,url,epg) VALUES(?,?,?)", (name, url, epg), True)
+    def add_source(self, name, url, epg=None, type="m3u", config=None):
+        self._q("INSERT OR IGNORE INTO sources(name,url,epg,type,config) VALUES(?,?,?,?,?)",
+                (name, url, epg, type, json.dumps(config) if config else None), True)
         return self._q("SELECT id FROM sources WHERE url=?", (url,))[0]["id"]
+
+    def source_config(self, sid):
+        """Full config of a source, including secrets. Never send this to the browser."""
+        r = self._q("SELECT type, config FROM sources WHERE id=?", (sid,))
+        return (r[0]["type"], json.loads(r[0]["config"] or "{}")) if r else (None, {})
+
+    def update_config(self, sid, **changes):
+        _, cfg = self.source_config(sid)
+        cfg.update(changes)
+        self._q("UPDATE sources SET config=? WHERE id=?", (json.dumps(cfg), sid), True)
+
+    def set_snapshot(self, sid, snapshot):
+        self._q("UPDATE sources SET snapshot=? WHERE id=?", (json.dumps(snapshot), sid), True)
 
     def sources(self):
         out = []
         for r in self._q("SELECT * FROM sources ORDER BY id"):
             d = dict(r)
+            cfg = json.loads(d.pop("config") or "{}")
+            snap = d.pop("snapshot")
+            d["snapshot"] = json.loads(snap) if snap else None
+            # only non-secret settings go to the browser
+            d["options"] = {k: cfg[k] for k in ("host", "username", "live", "movies") if k in cfg}
             d["count"] = self._q("SELECT COUNT(*) c FROM channels WHERE source_id=?", (r["id"],))[0]["c"]
             out.append(d)
         return out
@@ -120,10 +154,10 @@ class Store:
         with self.lock:
             urls = {c.url for c in channels}
             self.db.executemany(
-                "INSERT INTO channels(source_id,name,grp,logo,tvg_id,url) VALUES(?,?,?,?,?,?) "
+                "INSERT INTO channels(source_id,name,grp,logo,tvg_id,url,kind) VALUES(?,?,?,?,?,?,?) "
                 "ON CONFLICT(source_id,url) DO UPDATE SET name=excluded.name, grp=excluded.grp, "
-                "logo=excluded.logo, tvg_id=excluded.tvg_id",
-                [(sid, c.name, c.group, c.logo, c.tvg_id, c.url) for c in channels])
+                "logo=excluded.logo, tvg_id=excluded.tvg_id, kind=excluded.kind",
+                [(sid, c.name, c.group, c.logo, c.tvg_id, c.url, c.kind) for c in channels])
             old = self.db.execute("SELECT id,url FROM channels WHERE source_id=?", (sid,)).fetchall()
             self.db.executemany("DELETE FROM channels WHERE id=?",
                                 [(r["id"],) for r in old if r["url"] not in urls])
@@ -131,7 +165,7 @@ class Store:
 
     # channels
     @staticmethod
-    def _where(q="", group="", status="", ids=None):
+    def _where(q="", group="", status="", ids=None, kind=""):
         cond, args = ["s.enabled=1"], []
         for w in (q or "").lower().split():
             cond.append("(LOWER(c.name) LIKE ? ESCAPE '\\' OR LOWER(c.grp) LIKE ? ESCAPE '\\')")
@@ -143,13 +177,20 @@ class Store:
         if status in ("ok", "dead", "unknown"):
             cond.append("c.status=?")
             args.append(status)
+        if kind in ("live", "movie"):
+            cond.append("c.kind=?")
+            args.append(kind)
         if ids:
             cond.append("c.id IN (%s)" % ",".join("?" * len(ids)))
             args += list(ids)
         return " AND ".join(cond), args
 
-    def query(self, q="", group="", status="", limit=200, offset=0, ids=None):
-        where, args = self._where(q, group, status, ids)
+    def channel(self, cid):
+        r = self._q("SELECT * FROM channels WHERE id=?", (cid,))
+        return dict(r[0]) if r else None
+
+    def query(self, q="", group="", status="", limit=200, offset=0, ids=None, kind=""):
+        where, args = self._where(q, group, status, ids, kind)
         base = "FROM channels c JOIN sources s ON s.id=c.source_id WHERE " + where
         total = self._q("SELECT COUNT(*) n " + base, args)[0]["n"]
         rows = self._q("SELECT c.* " + base + " GROUP BY c.url ORDER BY c.name COLLATE NOCASE "
@@ -169,7 +210,16 @@ class Store:
             self.db.commit()
 
     def enabled_epgs(self):
-        return [r["epg"] for r in self._q("SELECT epg FROM sources WHERE enabled=1 AND epg IS NOT NULL")]
+        from . import xtream
+        out = []
+        for r in self._q("SELECT type, epg, config FROM sources WHERE enabled=1"):
+            if r["type"] == "xtream":
+                c = json.loads(r["config"] or "{}")
+                if c.get("host"):
+                    out.append(xtream.epg_url(c["host"], c["username"], c["password"]))
+            elif r["epg"]:
+                out.append(r["epg"])
+        return out
 
     def stats(self):
         r = self._q("SELECT COUNT(*) total, SUM(status='ok') ok, SUM(status='dead') dead "

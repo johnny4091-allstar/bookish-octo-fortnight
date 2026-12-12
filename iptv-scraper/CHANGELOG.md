@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.3.0
+- Xtream Codes accounts: sign in with your provider login, see status, expiry and connections in use, refresh account info, choose Live TV and/or Movies. Several accounts supported.
+- Movies alongside live channels, with a Live / Movies filter.
+- Playlist file upload as a source.
+- Play button on every channel, and `/` or `Ctrl+K` to jump to search.
+- Existing databases upgrade automatically.
+
 ## 1.2.0
 - Redesigned web interface: Channels, Sources and Settings tabs, light and dark themes, phone-friendly layout, notices and dialogs instead of browser pop-ups.
 - Remote access is now a saved setting with a password, switched on and off in the app without restarting.

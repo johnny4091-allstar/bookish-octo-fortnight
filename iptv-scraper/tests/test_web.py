@@ -211,3 +211,112 @@ def test_friendly_errors():
     assert "404" in web.friendly_error(requests.HTTPError(response=r404)) and "no longer exists" in web.friendly_error(requests.HTTPError(response=r404))
     assert "too long" in web.friendly_error(requests.Timeout())
     assert "Could not connect" in web.friendly_error(requests.ConnectionError("x"))
+
+
+class FakeXtream(BaseHTTPRequestHandler):
+    """Minimal Xtream Codes provider: user 'alice' / 'pw 1', expires far in the future."""
+    def log_message(self, *a): pass
+    def do_GET(self):
+        from urllib.parse import urlparse, parse_qs
+        u = urlparse(self.path); q = {k: v[0] for k, v in parse_qs(u.query).items()}
+        if u.path == "/xmltv.php":
+            return self._send(b"<tv/>", "text/xml")
+        if u.path != "/player_api.php":
+            return self._send(b"", "text/plain", 404)
+        if (q.get("username"), q.get("password")) != ("alice", "pw 1"):
+            return self._send(json.dumps({"user_info": {"auth": 0}}).encode())
+        act = q.get("action")
+        data = {
+            None: {"user_info": {"username": "alice", "auth": 1, "status": "Active", "exp_date": "4102444800",
+                                 "is_trial": "0", "active_cons": "1", "max_connections": "2", "created_at": "1600000000"},
+                   "server_info": {"url": "fake", "timezone": "UTC", "server_protocol": "http"}},
+            "get_live_categories": [{"category_id": "1", "category_name": "News"}],
+            "get_live_streams": [{"stream_id": 11, "name": "Alpha News", "category_id": "1", "epg_channel_id": "alpha.us",
+                                  "stream_icon": "http://x/a.png"}, {"stream_id": 12, "name": "Beta News", "category_id": "1"}],
+            "get_vod_categories": [{"category_id": "7", "category_name": "Action"}],
+            "get_vod_streams": [{"stream_id": 90, "name": "Big Movie", "category_id": "7", "container_extension": "mkv", "year": "2020"}],
+        }[act]
+        self._send(json.dumps(data).encode())
+    def _send(self, body, ctype="application/json", code=200):
+        self.send_response(code); self.send_header("Content-Type", ctype); self.end_headers(); self.wfile.write(body)
+
+
+def test_xtream_account_flow():
+    prov = start(FakeXtream)
+    host = f"127.0.0.1:{prov.server_address[1]}"
+    store = Store(os.path.join(tempfile.mkdtemp(), "x.db"))
+    for s in store.sources():
+        store.delete_source(s["id"])
+    app = start(web.make_handler(store, web.Jobs()))
+    base = f"http://127.0.0.1:{app.server_address[1]}"
+    post = lambda p, b: requests.post(base + p, json=b)
+
+    bad = post("/api/xtream", {"host": host, "username": "alice", "password": "wrong"})
+    assert bad.status_code == 400 and "Sign-in failed" in bad.json()["error"]
+    assert post("/api/xtream", {"host": "", "username": "a", "password": "b"}).status_code == 400
+    assert post("/api/xtream", {"host": host, "username": "alice", "password": "pw 1", "live": False, "movies": False}).status_code == 400
+
+    ok = post("/api/xtream", {"host": host, "username": "alice", "password": "pw 1", "movies": True, "name": "My IPTV"}).json()
+    snap = ok["snapshot"]
+    assert snap["status"] == "Active" and snap["expires"] == 4102444800 and snap["max_connections"] == 2 and snap["active_connections"] == 1
+    assert "password" not in json.dumps(snap)
+    _wait(lambda: not requests.get(base + "/api/state").json()["job"]["running"] and store.stats()["total"] == 3)
+
+    rows = requests.get(base + "/api/channels").json()["rows"]
+    by = {r["name"]: r for r in rows}
+    assert set(by) == {"Alpha News", "Beta News", "Big Movie (2020)"}
+    assert by["Alpha News"]["kind"] == "live" and by["Alpha News"]["grp"] == "News" and by["Alpha News"]["tvg_id"] == "alpha.us"
+    assert by["Alpha News"]["url"] == f"http://{host}/live/alice/pw%201/11.m3u8"
+    assert by["Big Movie (2020)"]["kind"] == "movie" and by["Big Movie (2020)"]["url"].endswith("/movie/alice/pw%201/90.mkv")
+    assert by["Big Movie (2020)"]["grp"] == "Movies: Action"
+    assert requests.get(base + "/api/channels?kind=movie").json()["total"] == 1
+    assert requests.get(base + "/api/channels?kind=live").json()["total"] == 2
+
+    # the password never reaches the browser
+    state = requests.get(base + "/api/state").text
+    assert "pw 1" not in state and "pw%201" not in state
+    src = requests.get(base + "/api/state").json()["sources"][0]
+    assert src["type"] == "xtream" and src["name"] == "My IPTV" and src["options"]["username"] == "alice" and "password" not in src["options"]
+    assert src["snapshot"]["status"] == "Active"
+
+    # snapshot refresh, options, playlist guide link, one-channel playlist
+    assert requests.post(base + f"/api/xtream/{src['id']}/snapshot", json={}).json()["snapshot"]["username"] == "alice"
+    assert requests.post(base + f"/api/xtream/{src['id']}/options", json={"live": False, "movies": False}).status_code == 400
+    assert requests.post(base + f"/api/xtream/{src['id']}/options", json={"live": True, "movies": False}).json() == {"ok": True}
+    m3u = requests.get(base + "/export.m3u?kind=live").text
+    assert "xmltv.php?username=alice" in m3u.splitlines()[0] and "Alpha News" in m3u and "Big Movie" not in m3u
+    one = requests.get(base + f"/channel.m3u?id={by['Beta News']['id']}")
+    assert one.status_code == 200 and "Beta News" in one.text and one.headers["Content-Disposition"].endswith('.m3u"')
+    assert requests.get(base + "/channel.m3u?id=99999").status_code == 404
+
+    # refreshing again keeps working with updated options (movies now off)
+    assert requests.post(base + "/api/refresh", json={}).json()["started"]
+    _wait(lambda: not requests.get(base + "/api/state").json()["job"]["running"])
+
+
+def test_file_upload_source_and_old_database_migration():
+    store = Store(os.path.join(tempfile.mkdtemp(), "f.db"))
+    for s in store.sources():
+        store.delete_source(s["id"])
+    app = start(web.make_handler(store, web.Jobs()))
+    base = f"http://127.0.0.1:{app.server_address[1]}"
+    text = '#EXTM3U url-tvg="http://g/epg.xml"\n#EXTINF:-1 group-title="Docs",Doc One\nhttp://h/1.m3u8\n'
+    r = requests.post(base + "/api/sources/file", json={"name": "My file", "content": text}).json()
+    assert r["count"] == 1
+    assert requests.post(base + "/api/sources/file", json={"content": "not a playlist"}).status_code == 400
+    s = requests.get(base + "/api/state").json()["sources"][0]
+    assert s["type"] == "file" and s["epg"] == "http://g/epg.xml" and s["count"] == 1
+    # refreshing must not drop uploaded channels
+    requests.post(base + "/api/refresh", json={}); _wait(lambda: not requests.get(base + "/api/state").json()["job"]["running"])
+    assert store.stats()["total"] == 1
+
+    # a database created by version 1.0/1.1 (no type/kind columns) upgrades in place
+    import sqlite3
+    old = os.path.join(tempfile.mkdtemp(), "old.db")
+    db = sqlite3.connect(old)
+    db.executescript("""CREATE TABLE sources(id INTEGER PRIMARY KEY, name TEXT NOT NULL, url TEXT NOT NULL UNIQUE, epg TEXT, enabled INTEGER NOT NULL DEFAULT 1, updated REAL, error TEXT);
+      CREATE TABLE channels(id INTEGER PRIMARY KEY, source_id INTEGER NOT NULL, name TEXT NOT NULL, grp TEXT NOT NULL DEFAULT '', logo TEXT NOT NULL DEFAULT '', tvg_id TEXT NOT NULL DEFAULT '', url TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'unknown', checked REAL, UNIQUE(source_id,url));
+      INSERT INTO sources(name,url) VALUES('old','http://old/x.m3u'); INSERT INTO channels(source_id,name,url) VALUES(1,'Old Channel','http://old/c');""")
+    db.commit(); db.close()
+    st = Store(old)
+    assert st.sources()[0]["type"] == "m3u" and st.query()[0][0]["kind"] == "live"

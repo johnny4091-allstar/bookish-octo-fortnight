@@ -7,7 +7,9 @@ A Windows app that builds one searchable channel list from public IPTV playlists
 - **Channel database** built from any number of playlists, with search, group and status filters
 - **Stream testing**, 25 links at a time, with results saved so you only test once
 - **Playlist export** of exactly what you filtered, with the guide (EPG) link included
-- **30+ suggested sources**: iptv-org, Free-TV and free ad-supported services (Pluto TV, Samsung TV Plus, Plex, Roku, Tubi)
+- **All kinds of sources**: playlist links, **Xtream Codes accounts**, uploaded playlist files, 40+ one-click suggestions (iptv-org, Free-TV, Pluto TV, Samsung TV Plus, Plex, Roku, Tubi) and FastChannels servers
+- **Live TV and movies** in one searchable list, with a Live / Movies filter
+- **Account status** for Xtream accounts: active or expired, expiry date, connections in use
 - **Remote access** from your phone or anywhere, switched on once in Settings and remembered
 - **Start with Windows**, running quietly in the background
 - **One-click updates** with checksum verification
@@ -43,7 +45,21 @@ The corner of the page shows **Update** when a newer release exists. You can als
 
 ## Sources
 
-Default sources are iptv-org and Free-TV. The **Sources** tab lists more one-click suggestions and lets you add any `.m3u` or `.m3u8` link. A source's guide link is read from the playlist automatically. Suggested lists are run by other people and can change or disappear; some only work in their own country.
+Add them on the **Sources** tab, under **Add a source**:
+
+| Type | What it is |
+|---|---|
+| **Playlist link** | Any `.m3u` or `.m3u8` address |
+| **Xtream account** | Your own IPTV provider login (server, user name, password). Choose **Live TV**, **Movies** or both, then **Test & save** |
+| **Playlist file** | An `.m3u` file from your PC, up to 64 MB |
+| **FastChannels** | Your own [FastChannels](https://github.com/kineticman/FastChannels) server and optional feed |
+| **Suggested** | One-click lists, grouped, with a filter box |
+
+**Xtream accounts.** The app signs in to confirm the details, then shows the account's status, expiry date and how many of its connections are in use. **Refresh account info** checks again, and the **Live TV** and **Movies** switches change what is downloaded. You can add several accounts. The login is stored in `%APPDATA%\IPTVScraper` on this PC only and is never sent to the web page. Playlists you export from an account contain the login, so do not share them.
+
+**Search.** The search box covers every source at once, live channels and movies. Press `/` or `Ctrl+K` to jump to it, and use **Play** on any row to open that stream in your video player.
+
+Default sources are iptv-org and Free-TV. A source's guide link is read from its playlist automatically. Suggested lists are run by other people and can change or disappear; some only work in their own country.
 
 ## Command line
 
