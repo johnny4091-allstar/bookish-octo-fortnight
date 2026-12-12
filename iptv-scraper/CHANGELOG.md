@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.3.6
+- Sources tab: "Add free sports lists" adds the Samsung TV Plus, Plex and Tubi lists (they carry beIN SPORTS XTRA and other free sports channels) and searches for it.
+
 ## 1.3.5
 - FastChannels source: you can now paste the playlist link copied from FastChannels' Feeds page (for example http://192.168.1.50:5523/feeds/default/m3u) as well as just the server address. Sources already added with the pasted link are repaired automatically.
 

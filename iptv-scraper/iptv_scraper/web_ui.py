@@ -113,6 +113,7 @@ dialog::backdrop{background:#0009}dialog h3{margin:0 0 8px}dialog .row{justify-c
   <div id="add-fc" class="addpanel" hidden><div class="row grow"><input type="text" id="fchost" placeholder="Server or playlist link, e.g. 192.168.1.50" style="max-width:260px"><input type="text" id="fcfeed" placeholder="Feed name (optional)"><button id="addfc" class="primary">Add</button></div>
    <p class="hint">Reads the playlist and guide from your own FastChannels install.</p></div>
  </div>
+ <div class="card"><h2>Free sports and beIN SPORTS XTRA</h2><p class="sub">One click adds the free lists that carry beIN SPORTS XTRA and other free sports channels (Samsung TV Plus, Plex and Tubi), then searches for it. Paid services such as Peacock, YouTube TV and beIN SPORTS CONNECT are not included.</p><div class="row"><button id="addsports" class="primary">Add free sports lists</button></div></div>
  <div class="card"><h2>Suggested sources</h2><p class="sub">Free channel lists run by other people. They can change or disappear, and some only work in their own country.</p>
   <input type="search" id="psearch" placeholder="Filter suggestions, e.g. pluto, uk" aria-label="Filter suggestions" style="width:100%;max-width:360px"><div id="presets"></div></div>
 </section>
@@ -217,6 +218,12 @@ function renderPresets(){const box=$('presets'),f=$('psearch').value.toLowerCase
  Object.keys(groups).forEach(g=>{box.append(el('div',g,'mut'));const c=el('div',null,'chips');
   groups[g].forEach(p=>{const b=el('button','+ '+p.name);b.title=p.url;b.onclick=async()=>{b.disabled=true;const r=await api('/api/sources',{name:p.name,url:p.url,epg:p.epg});if(r.error){toast(r.error,'bad');b.disabled=false;return}toast('Added '+p.name+'. Downloading...','ok');if((await api('/api/refresh',{})).started)wasRunning=true;load(true)};c.append(b)});box.append(c)})}
 $('psearch').oninput=renderPresets;
+$('addsports').onclick=async()=>{const b=$('addsports');b.disabled=true;
+ const want=['Samsung TV Plus (US)','Plex free channels (US)','Tubi live TV (ALL)'];let added=0;
+ for(const p of presetData.filter(p=>want.includes(p.name)&&!p.added)){const r=await api('/api/sources',{name:p.name,url:p.url,epg:p.epg});if(r.error)toast(r.error,'bad');else added++}
+ if(added&&(await api('/api/refresh',{})).started)wasRunning=true;
+ toast(added?'Added '+added+' list(s). Downloading...':'Those lists are already added.','ok');
+ showTab('channels');$('q').value='bein';b.disabled=false;load(true)};
 document.querySelectorAll('#addtype button').forEach(b=>b.onclick=()=>{document.querySelectorAll('#addtype button').forEach(x=>x.setAttribute('aria-pressed',x===b));['url','xtream','file','fc'].forEach(t=>$('add-'+t).hidden=t!==b.dataset.v)});
 $('addsrc').onclick=async()=>{const r=await api('/api/sources',{name:$('sname').value,url:$('surl').value});if(r.error)return toast(r.error,'bad');$('sname').value=$('surl').value='';toast('Source added. Click Refresh all to download it.','ok');load(true)};
 $('addfc').onclick=async()=>{const h=$('fchost').value.trim();if(!h)return toast('Enter the FastChannels server address.','bad');const r=await api('/api/sources',{name:'FastChannels '+(h.replace(/^https?:\/\//,'').split('/')[0]),fastchannels:h,feed:$('fcfeed').value});if(r.error)return toast(r.error,'bad');toast('FastChannels added. Click Refresh all.','ok');load(true)};
