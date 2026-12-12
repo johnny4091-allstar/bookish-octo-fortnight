@@ -57,24 +57,37 @@ class Jobs:
             self.state["ok"] += 1 if ok else 0
 
 
+def download(session, url, tries=3):
+    last = None
+    for _ in range(tries):
+        try:
+            r = session.get(url, timeout=(10, 180))
+            r.raise_for_status()
+            return r.text
+        except requests.RequestException as e:
+            last = e
+    raise last
+
+
 def refresh_job(store):
     def run(job):
         sources = [s for s in store.sources() if s["enabled"]]
         job.update(total=len(sources))
         session = make_session()
+        failed = 0
         for s in sources:
             if job.cancel.is_set():
                 break
-            job.update(message=f"Downloading {s['name']}...")
+            job.update(message=f"Downloading {s['name']} (large lists can take a minute)...")
             try:
-                r = session.get(s["url"], timeout=60)
-                r.raise_for_status()
-                store.replace_channels(s["id"], parse_m3u(r.text))
+                store.replace_channels(s["id"], parse_m3u(download(session, s["url"])))
                 store.set_source_result(s["id"])
             except requests.RequestException as e:
-                store.set_source_result(s["id"], str(e)[:200])
+                failed += 1
+                store.set_source_result(s["id"], str(e)[:300])
             job.bump(True)
-        job.update(message="Sources refreshed.")
+        job.update(message="Sources refreshed." if not failed else
+                   f"{failed} source(s) failed to download - see the red error under Sources.")
     return run
 
 
@@ -221,6 +234,8 @@ def serve(port=8765, open_browser=True, store=None):
     else:
         raise SystemExit("No free port found.")
     httpd.daemon_threads = True
+    if store.stats()["total"] == 0:  # first run: fetch channels without waiting for a click
+        jobs.start("refresh", refresh_job(store))
     url = f"http://127.0.0.1:{httpd.server_address[1]}/"
     print(f"IPTV Scraper is running at {url}\nClose this window to quit.")
     if open_browser:
