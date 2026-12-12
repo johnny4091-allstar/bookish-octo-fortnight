@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.4.0
+- IPTV app login, Xtream style: the app now works like a provider with one user. In Settings, copy the server address, username and password into an IPTV app's Xtream Codes login (IPTV Smarters, XCIPTV, TiviMate and similar) and it loads all your live channels and movies with categories. Stream links redirect to each channel's own source. Username can be changed and the password renewed.
+
 ## 1.3.7
 - Playlist links for IPTV apps: Settings shows ready-to-paste links (all channels, working only, sports, live TV) that carry their own secret key, so IPTV apps can load the playlist without the app password. The key opens the playlist only, and "Make a new key" revokes old links. "Copy playlist link" on the Channels tab includes the key too.
 

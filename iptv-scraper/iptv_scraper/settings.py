@@ -7,7 +7,7 @@ import secrets
 
 from .store import data_dir
 
-DEFAULTS = {"remote": False, "port": 8765, "open_browser": True, "pw_salt": "", "pw_hash": "", "playlist_key": ""}
+DEFAULTS = {"remote": False, "port": 8765, "open_browser": True, "pw_salt": "", "pw_hash": "", "playlist_key": "", "xt_user": "iptv", "xt_pass": ""}
 MIN_PASSWORD = 8
 _ITERATIONS = 200_000
 _verified = set()  # fingerprints of passwords already checked (avoids re-hashing on every request)
@@ -69,3 +69,16 @@ def playlist_key(new=False):
         st["playlist_key"] = secrets.token_urlsafe(18)
         save(st)
     return st["playlist_key"]
+
+
+def xtream_login(user=None, new_password=False):
+    """The single login IPTV apps use (Xtream style). Creates a password on first use."""
+    st = load()
+    changed = False
+    if user is not None and user != st["xt_user"]:
+        st["xt_user"], changed = user, True
+    if new_password or not st["xt_pass"]:
+        st["xt_pass"], changed = secrets.token_urlsafe(14).replace("-", "x").replace("_", "y"), True
+    if changed:
+        save(st)
+    return st["xt_user"], st["xt_pass"]

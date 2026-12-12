@@ -129,6 +129,9 @@ dialog::backdrop{background:#0009}dialog h3{margin:0 0 8px}dialog .row{justify-c
  <div class="card"><h2>Startup</h2>
   <div class="setting"><div><b>Start with Windows</b><small id="auto-hint">Runs quietly in the background when you sign in.</small></div><label class="sw"><input type="checkbox" id="autostart"><i></i></label></div>
   <div class="setting"><div><b>Open the browser on start</b><small>Turn off if you only use it from other devices.</small></div><label class="sw"><input type="checkbox" id="openbrowser"><i></i></label></div></div>
+ <div class="card"><h2>IPTV app login (Xtream style)</h2><p class="sub">Use this like a provider login in IPTV apps such as IPTV Smarters, TiviMate or XCIPTV: choose <b>Xtream Codes / Xtream API login</b>, then enter the server, username and password below. Your app gets all your channels and movies with no playlist link.</p><div id="xtcard"></div>
+  <div class="row"><input type="text" id="xtuser" aria-label="Username" placeholder="Username" style="max-width:200px"><button id="xtsave">Save username</button><button id="xtnew">Make a new password</button></div>
+  <p class="hint">Plain HTTP: use this on your home network, or through Tailscale or an HTTPS tunnel when away. Anyone with the username and password can watch your channels, so do not share them. Remote access must be on for other devices to connect.</p></div>
  <div class="card"><h2>Playlist links for IPTV apps</h2><p class="sub">Paste one of these into an IPTV app (TiviMate, IPTV Smarters, VLC, Kodi and similar). The link carries its own secret key, so the app does not need your password. Anyone with the link can read the playlist, which contains your provider logins, so keep it private.</p><div id="plinks"></div><div class="row"><button id="newkey">Make a new key</button></div><p class="hint">A new key stops every link you pasted before. If this page was opened as 127.0.0.1, turn on remote access above so the links use your PC's network address.</p></div>
  <div class="card"><h2>Updates</h2><p class="sub" id="upd-text">Checking...</p><div class="row"><button id="chkupd">Check for updates</button><button id="doupd" class="primary" hidden>Install update</button></div></div>
  <div class="card"><h2>About</h2><p class="sub" id="about">IPTV Scraper</p><div class="row"><button id="quit" class="danger">Quit IPTV Scraper</button></div>
@@ -261,8 +264,14 @@ function renderLinks(){const box=$('plinks');if(!box||!cfg)return;box.replaceChi
   const r=el('div',null,'row grow'),i=el('input');i.type='text';i.readOnly=true;i.value=url;i.setAttribute('aria-label',label+' playlist link');i.style.maxWidth='420px';
   const b=el('button','Copy');b.onclick=()=>copy(url,label+' link');r.append(el('b',label),i,b);box.append(r)})}
 $('newkey').onclick=async()=>{if(!await ask('Make a new key?','Links you already pasted into IPTV apps stop working and need the new link.','Make new key'))return;const r=await api('/api/settings/playlist-key',{});if(r.error)return toast(r.error,'bad');cfg.playlist_key=r.playlist_key;renderLinks();toast('New key made. Copy the new links.','ok')};
+function renderXt(){const box=$('xtcard');if(!box||!cfg)return;box.replaceChildren();
+ const srv=playlistBase();$('xtuser').value=cfg.xt_user||'';
+ [['Server',srv],['Username',cfg.xt_user],['Password',cfg.xt_pass]].forEach(([l,v])=>{const r=el('div',null,'row grow'),i=el('input');i.type='text';i.readOnly=true;i.value=v||'';i.setAttribute('aria-label',l);i.style.maxWidth='320px';
+  const b=el('button','Copy');b.onclick=()=>copy(v||'',l);r.append(el('b',l),i,b);box.append(r)})}
+$('xtsave').onclick=async()=>{const r=await api('/api/settings/xtream-login',{username:$('xtuser').value.trim()});if(r.error)return toast(r.error,'bad');cfg.xt_user=r.xt_user;cfg.xt_pass=r.xt_pass;renderXt();toast('Username saved.','ok')};
+$('xtnew').onclick=async()=>{if(!await ask('Make a new password?','Apps using the old password stop working until you enter the new one.','Make new password'))return;const r=await api('/api/settings/xtream-login',{new_password:true});if(r.error)return toast(r.error,'bad');cfg.xt_pass=r.xt_pass;renderXt();toast('New password made.','ok')};
 async function loadSettings(){const s=await api('/api/settings');if(s.error)return;cfg=s;
- renderLinks();$('remote').checked=s.remote;$('openbrowser').checked=s.open_browser;
+ renderLinks();renderXt();$('remote').checked=s.remote;$('openbrowser').checked=s.open_browser;
  $('remote-state').textContent=s.remote_now?'On: other devices can connect (password required).':'Off: only this PC can open the app.';
  if(s.cli_override)$('remote-state').textContent+=' (this run was started with a command-line override)';
  const a=$('addrs');a.replaceChildren();a.style.display=s.remote_now&&s.addresses.length?'block':'none';
@@ -288,7 +297,7 @@ $('quit').onclick=async()=>{if(await ask('Quit IPTV Scraper?','The app stops and
 
 /* ---- updates ---- */
 let upd=null;
-async function checkUpdate(manual){const u=await api('/api/update');upd=u;const b=$('updbtn'),t=$('upd-text'),d=$('doupd');
+async function checkUpdate(manual){const u=await api('/api/update'+(manual?'?fresh=1':''));upd=u;const b=$('updbtn'),t=$('upd-text'),d=$('doupd');
  b.hidden=!u.update_available;d.hidden=!u.update_available;
  if(u.update_available){b.textContent='Update to v'+u.latest;t.textContent='Version '+u.latest+' is available (you have '+u.current+').'+(u.notes?' '+u.notes:'')}
  else t.textContent=u.error&&manual?u.error:(u.latest?'You are on the latest version ('+u.current+').':(u.error||'Version '+u.current));
@@ -302,6 +311,7 @@ async function install(){if(!upd||!upd.can_install)return toast('Updating in pla
  const poll=async()=>{tries++;try{const u=await (await fetch('/api/settings',{cache:'no-store'})).json();if(u&&u.version===want)return location.reload()}catch(e){}
   if(tries>60)document.body.replaceChildren(Object.assign(el('div','The app did not come back. Start iptv-scraper.exe on the PC, then reload this page.','empty'),{style:'padding-top:20vh'}));else setTimeout(poll,1500)};
  setTimeout(poll,3000)}
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)checkUpdate(false)});
 $('updbtn').onclick=install;$('doupd').onclick=install;$('chkupd').onclick=()=>checkUpdate(true);
 
 showTab((location.hash||'#channels').slice(1));load(true);loadSettings();checkUpdate(false);

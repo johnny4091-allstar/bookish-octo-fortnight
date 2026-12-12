@@ -131,3 +131,11 @@ def test_fastchannels_accepts_pasted_links():
     assert f("http://192.168.4.31:5523/feeds/default/m3u") == (
         "http://192.168.4.31:5523/feeds/default/m3u", "http://192.168.4.31:5523/feeds/default/epg.xml")
     assert f("http://h:5523/feeds/default/m3u/gracenote")[0].endswith("/feeds/default/m3u/gracenote")
+
+
+def test_update_check_cache_expires():
+    from iptv_scraper import updater
+    updater._store({"latest": "9.9.9"})
+    assert updater.cached()["latest"] == "9.9.9"
+    updater._cache["at"] -= updater.CACHE_SECONDS + 5  # app has been running for a while
+    assert updater.cached() is None

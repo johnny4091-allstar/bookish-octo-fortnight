@@ -370,3 +370,56 @@ def test_playlist_key_allows_export_without_password():
         assert get("/export.m3u?key=" + key) == 401
     finally:
         httpd.shutdown()
+
+
+def test_xtream_login_for_iptv_apps():
+    import json, threading, urllib.error, urllib.request
+    from http.server import ThreadingHTTPServer
+    from iptv_scraper import settings
+    from iptv_scraper.m3u import Channel
+    from iptv_scraper.store import Store
+    from iptv_scraper.web import Controller, Jobs, make_handler
+
+    user, pw = settings.xtream_login("myuser", new_password=True)
+    store = Store()
+    sid = store.add_source("xt-test", "http://example.invalid/xt.m3u")
+    store.replace_channels(sid, [Channel("NFL Channel", "http://cdn.example/nfl.m3u8", "Sports", "http://l/1.png", "nfl.us"),
+                                 Channel("Film", "http://cdn.example/film.mkv", "Movies", kind="movie")])
+    httpd = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(
+        store, Jobs(), lambda g: False, Controller()))  # app password is not known to the IPTV app
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{httpd.server_port}"
+
+    class NoRedirect(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, *a, **k):
+            return None
+    opener = urllib.request.build_opener(NoRedirect)
+
+    def get(path):
+        try:
+            with opener.open(base + path) as r:
+                return r.status, r.read().decode(), r.headers
+        except urllib.error.HTTPError as e:
+            return e.code, "", e.headers
+
+    try:
+        q = f"username={user}&password={pw}"
+        assert json.loads(get("/player_api.php?username=myuser&password=bad")[1])["user_info"]["auth"] == 0
+        info = json.loads(get("/player_api.php?" + q)[1])
+        assert info["user_info"]["auth"] == 1 and info["user_info"]["username"] == "myuser"
+        live = json.loads(get("/player_api.php?" + q + "&action=get_live_streams")[1])
+        names = [x["name"] for x in live]
+        assert "NFL Channel" in names and "Film" not in names
+        cats = json.loads(get("/player_api.php?" + q + "&action=get_live_categories")[1])
+        assert any(c["category_name"] == "Sports" for c in cats)
+        vod = json.loads(get("/player_api.php?" + q + "&action=get_vod_streams")[1])
+        assert [x["name"] for x in vod] == ["Film"] and vod[0]["container_extension"] == "mkv"
+        sid_ = [x["stream_id"] for x in live if x["name"] == "NFL Channel"][0]
+        code, _, hdr = get(f"/live/{user}/{pw}/{sid_}.ts")
+        assert code == 302 and hdr["Location"] == "http://cdn.example/nfl.m3u8"
+        assert get(f"/live/{user}/wrong/{sid_}.ts")[0] == 403
+        code, text, _ = get("/get.php?" + q + "&type=m3u_plus&output=ts")
+        assert code == 200 and f"/live/{user}/{pw}/{sid_}.ts" in text
+        assert get("/get.php?username=myuser&password=bad")[0] == 403
+    finally:
+        httpd.shutdown()
