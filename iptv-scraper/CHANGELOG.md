@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.3.2
+- Stream testing identifies itself as VLC, since many providers refuse other clients. Channels wrongly marked dead earlier go back to untested when a re-test is inconclusive. HTML detection no longer relies on the Content-Type header alone.
+- New `iptv-scraper.exe --check URL` explains why one stream is reported dead or working.
+
 ## 1.3.1
 - Stream testing no longer wrongly marks working channels as dead. Only clear failures (404/410, unknown host, refused connection, a web page instead of a stream) count as dead; timeouts, rate limits and other temporary errors leave the channel's status unchanged. Each check retries once, uses longer timeouts, and follows multi-quality HLS playlists.
 

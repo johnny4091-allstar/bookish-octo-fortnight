@@ -144,12 +144,14 @@ def test_job(store, q, group, status, limit, ids, kind=""):
         rows, _ = store.query(q, group, status, limit=limit, ids=ids, kind=kind)
         job.update(total=len(rows), message="Testing streams...")
         session = make_session()
-        pending, pool = [], ThreadPoolExecutor(max_workers=WORKERS)
+        pending, unsure, pool = [], [], ThreadPoolExecutor(max_workers=WORKERS)
         futures = {pool.submit(test_stream, session, r["url"]): r["url"] for r in rows}
         try:
             for fut in as_completed(futures):
                 good = fut.result()
-                if good is not None:  # inconclusive: keep the old status instead of guessing "dead"
+                if good is None:  # inconclusive: never call it dead; undo an earlier wrong "dead"
+                    unsure.append(futures[fut])
+                else:
                     pending.append((futures[fut], "ok" if good else "dead"))
                 job.bump(bool(good))
                 if len(pending) >= 25:
@@ -160,6 +162,7 @@ def test_job(store, q, group, status, limit, ids, kind=""):
         finally:
             pool.shutdown(wait=False, cancel_futures=True)
             store.set_status(pending)
+            store.clear_dead(unsure)
         job.update(message="Cancelled." if job.cancel.is_set() else "Test finished.")
     return run
 
