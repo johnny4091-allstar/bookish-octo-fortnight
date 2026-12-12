@@ -133,6 +133,23 @@ def build_m3u(store, q, group, status):
     return "".join(out)
 
 
+def lan_addresses():
+    """Best-effort list of this PC's LAN IPv4 addresses."""
+    import socket
+    found = set()
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sk:
+            sk.connect(("10.255.255.255", 1))  # no packet is sent; just picks the outgoing interface
+            found.add(sk.getsockname()[0])
+    except OSError:
+        pass
+    try:
+        found.update(socket.gethostbyname_ex(socket.gethostname())[2])
+    except OSError:
+        pass
+    return sorted(ip for ip in found if not ip.startswith("127."))
+
+
 def make_handler(store, jobs, password=None):
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *a):
@@ -276,8 +293,15 @@ def serve(port=8765, open_browser=True, store=None, host="127.0.0.1", password=N
     url = f"http://127.0.0.1:{port}/"
     print(f"IPTV Scraper is running at {url}\nClose this window to quit.")
     if host not in ("127.0.0.1", "localhost", "::1"):
-        print(f"Remote access is ON (port {port}). Sign in with any user name and your password.\n"
-              "This is plain HTTP: use Tailscale or an HTTPS tunnel rather than a raw port forward.")
+        print(f"Remote access is ON (port {port}). Sign in with any user name and your password.")
+        print("From another device on your Wi-Fi/LAN, open:")
+        for ip in lan_addresses() or ["<your-PC-ip>"]:
+            print(f"    http://{ip}:{port}/")
+        print("If that does not load, Windows Firewall is probably blocking it. In an Administrator")
+        print("Command Prompt run:")
+        print(f'    netsh advfirewall firewall add rule name="IPTV Scraper" dir=in action=allow '
+              f'protocol=TCP localport={port} profile=any')
+        print("Outside your home network: use Tailscale (plain HTTP, so avoid raw port forwarding).")
     if open_browser:
         def _open():
             if not webbrowser.open(url):
