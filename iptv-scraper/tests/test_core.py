@@ -126,7 +126,7 @@ def test_relaunch_args_keep_port_and_hide_console():
 
 def test_fastchannels_accepts_pasted_links():
     from iptv_scraper.cli import fastchannels_urls as f
-    assert f("192.168.4.31") == ("http://192.168.4.31:5523/m3u", "http://192.168.4.31:5523/epg.xml")
+    assert f("192.168.4.31") == ("http://192.168.4.31:5523/m3u", None)
     assert f("192.168.4.31", "default")[0] == "http://192.168.4.31:5523/feeds/default/m3u"
     assert f("http://192.168.4.31:5523/feeds/default/m3u") == (
         "http://192.168.4.31:5523/feeds/default/m3u", "http://192.168.4.31:5523/feeds/default/epg.xml")

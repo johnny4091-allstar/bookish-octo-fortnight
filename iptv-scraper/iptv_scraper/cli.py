@@ -39,12 +39,12 @@ def fastchannels_urls(server, feed=None):
     if "m3u" in segs or (segs and segs[-1].lower().endswith((".m3u", ".m3u8"))):
         # a ready-made playlist link: use it exactly as given
         i = segs.index("m3u") if "m3u" in segs else len(segs) - 1
-        epg = f"{root}/{'/'.join(segs[:i])}/epg.xml" if i else f"{root}/epg.xml"
+        epg = f"{root}/{'/'.join(segs[:i])}/epg.xml" if i else None
         return f"{root}/{'/'.join(segs)}", epg
     if segs[:1] == ["feeds"] and len(segs) >= 2:
         feed = segs[1]
     prefix = f"{root}/feeds/{feed}" if feed else root
-    return f"{prefix}/m3u", (f"{prefix}/epg.xml" if feed else f"{root}/epg.xml")
+    return f"{prefix}/m3u", (f"{prefix}/epg.xml" if feed else None)
 
 
 def firewall_args(port, name="IPTV Scraper"):
