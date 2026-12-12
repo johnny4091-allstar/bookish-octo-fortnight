@@ -160,7 +160,7 @@ let offset=0,total=0,statusVal='',kindVal='',wasRunning=false,pollTimer,deb;
 const qs=()=>new URLSearchParams({q:$('q').value,group:$('group').value,status:statusVal,kind:kindVal});
 function row(c){const tr=el('tr'),n=el('td',null,'name');
  if(c.logo&&/^https?:/.test(c.logo)){const i=el('img',null,'logo');i.loading='lazy';i.referrerPolicy='no-referrer';i.alt='';i.src=c.logo;i.onerror=()=>i.remove();n.append(i)}
- n.append(el('span',c.name));const s=el('td'),u=el('td',null,'url');s.append(el('span',c.status==='unknown'?'untested':c.status,'pill '+c.status));
+ n.append(el('span',c.name));const s=el('td'),u=el('td',null,'url');const pl=el('span',c.status==='unknown'?'untested':c.status,'pill '+c.status);if(c.note)pl.title=c.note;s.append(pl);if(c.note&&c.status!=='ok')s.append(el('div',c.note,'err'));
  const link=el('span',c.url);link.title=c.url;u.append(link);u.style.cursor='copy';u.onclick=()=>copy(c.url,'Stream link');
  const a=el('td'),pb=el('button','Play','play');pb.title='Open in your video player';pb.onclick=()=>{location.href='/channel.m3u?id='+c.id};a.append(pb);
  tr.append(n,el('td',c.grp,'mut'),s,u,a);return tr}

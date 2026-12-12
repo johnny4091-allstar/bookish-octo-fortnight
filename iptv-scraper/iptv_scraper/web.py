@@ -14,7 +14,7 @@ from urllib.parse import parse_qs, quote, urlparse
 
 import requests
 
-from .cli import WORKERS, fastchannels_urls, firewall_request, make_session, test_stream
+from .cli import WORKERS, check_stream, fastchannels_urls, firewall_request, make_session
 from . import icon as appicon
 from .m3u import Channel, parse_epg_url, parse_m3u
 from .store import Store
@@ -145,14 +145,14 @@ def test_job(store, q, group, status, limit, ids, kind=""):
         job.update(total=len(rows), message="Testing streams...")
         session = make_session()
         pending, unsure, pool = [], [], ThreadPoolExecutor(max_workers=WORKERS)
-        futures = {pool.submit(test_stream, session, r["url"]): r["url"] for r in rows}
+        futures = {pool.submit(check_stream, session, r["url"]): r["url"] for r in rows}
         try:
             for fut in as_completed(futures):
-                good = fut.result()
+                good, why = fut.result()
                 if good is None:  # inconclusive: never call it dead; undo an earlier wrong "dead"
-                    unsure.append(futures[fut])
+                    unsure.append((futures[fut], why))
                 else:
-                    pending.append((futures[fut], "ok" if good else "dead"))
+                    pending.append((futures[fut], "ok" if good else "dead", "" if good else why))
                 job.bump(bool(good))
                 if len(pending) >= 25:
                     store.set_status(pending)
