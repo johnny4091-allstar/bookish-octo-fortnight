@@ -118,3 +118,17 @@ def test_password_protection_and_remote_guard():
     assert requests.post(base + "/api/refresh", json={}).status_code == 401
     with pytest.raises(SystemExit):
         web.serve(port=8990, open_browser=False, store=store, host="0.0.0.0")
+
+
+def test_epg_from_header_and_dead_source_cleanup():
+    from iptv_scraper.m3u import parse_epg_url
+    assert parse_epg_url('#EXTM3U url-tvg="http://a/x.xml.gz,http://b"\n#EXTINF:-1,x\nhttp://s') == "http://a/x.xml.gz"
+    assert parse_epg_url('#EXTM3U x-tvg-url="http://c/y.xml"\n') == "http://c/y.xml"
+    assert parse_epg_url("#EXTM3U\n") is None
+    path = os.path.join(tempfile.mkdtemp(), "d.db")
+    st = Store(path)
+    st.add_source("dead", "https://i.mjh.nz/PlutoTV/us.m3u8")
+    st.add_source("custom", "https://example.com/mine.m3u8")
+    st2 = Store(path)
+    names = {s["name"] for s in st2.sources()}
+    assert "dead" not in names and "custom" in names

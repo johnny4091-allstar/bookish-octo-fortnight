@@ -14,7 +14,7 @@ from urllib.parse import parse_qs, urlparse
 import requests
 
 from .cli import WORKERS, fastchannels_urls, make_session, test_stream
-from .m3u import Channel, parse_m3u
+from .m3u import Channel, parse_epg_url, parse_m3u
 from .store import Store
 from . import updater
 from .web_ui import PAGE
@@ -92,6 +92,8 @@ def refresh_job(store):
                     raise ValueError(f"Downloaded {len(text):,} characters but found no channels. "
                                      f"It starts with: {start!r}")
                 store.replace_channels(s["id"], channels)
+                if parse_epg_url(text):
+                    store.set_epg_if_missing(s["id"], parse_epg_url(text))
                 store.set_source_result(s["id"])
             except (requests.RequestException, ValueError) as e:
                 failed += 1

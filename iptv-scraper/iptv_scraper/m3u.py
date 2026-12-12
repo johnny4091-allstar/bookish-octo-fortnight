@@ -18,6 +18,13 @@ class Channel:
         return f"#EXTINF:-1 {attrs},{self.name}\n{self.url}\n"
 
 
+def parse_epg_url(text):
+    """First guide URL named in the playlist header (url-tvg / x-tvg-url), if any."""
+    head = (text[:2000].splitlines() or [""])[0]
+    m = re.search(r'(?:url-tvg|x-tvg-url)="([^"]+)"', head)
+    return m.group(1).split(",")[0].strip() if m else None
+
+
 def parse_m3u(text):
     """Parse M3U text into a list of Channel objects."""
     channels, pending = [], None
