@@ -297,7 +297,7 @@ $('quit').onclick=async()=>{if(await ask('Quit IPTV Scraper?','The app stops and
 
 /* ---- updates ---- */
 let upd=null;
-async function checkUpdate(manual){const u=await api('/api/update');upd=u;const b=$('updbtn'),t=$('upd-text'),d=$('doupd');
+async function checkUpdate(manual){const u=await api('/api/update'+(manual?'?fresh=1':''));upd=u;const b=$('updbtn'),t=$('upd-text'),d=$('doupd');
  b.hidden=!u.update_available;d.hidden=!u.update_available;
  if(u.update_available){b.textContent='Update to v'+u.latest;t.textContent='Version '+u.latest+' is available (you have '+u.current+').'+(u.notes?' '+u.notes:'')}
  else t.textContent=u.error&&manual?u.error:(u.latest?'You are on the latest version ('+u.current+').':(u.error||'Version '+u.current));
@@ -311,6 +311,7 @@ async function install(){if(!upd||!upd.can_install)return toast('Updating in pla
  const poll=async()=>{tries++;try{const u=await (await fetch('/api/settings',{cache:'no-store'})).json();if(u&&u.version===want)return location.reload()}catch(e){}
   if(tries>60)document.body.replaceChildren(Object.assign(el('div','The app did not come back. Start iptv-scraper.exe on the PC, then reload this page.','empty'),{style:'padding-top:20vh'}));else setTimeout(poll,1500)};
  setTimeout(poll,3000)}
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)checkUpdate(false)});
 $('updbtn').onclick=install;$('doupd').onclick=install;$('chkupd').onclick=()=>checkUpdate(true);
 
 showTab((location.hash||'#channels').slice(1));load(true);loadSettings();checkUpdate(false);

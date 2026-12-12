@@ -4,6 +4,7 @@ import os
 import re
 import sys
 import threading
+import time
 
 import requests
 
@@ -97,6 +98,7 @@ def apply_update(info, target, workdir=None):
         for p in (new,):
             if os.path.exists(p):
                 os.remove(p)
+        log(f"update to {info.get('latest')} failed: {type(e).__name__}: {e}")
         return f"Update failed: {e}"
     finally:
         if os.path.exists(sha_file):
@@ -117,14 +119,36 @@ def can_self_update():
     return getattr(sys, "frozen", False) and sys.platform == "win32"
 
 
-_cache = {"info": None}
+_cache = {"info": None, "at": 0.0}
+CACHE_SECONDS = 600
+
+
+def _store(info):
+    _cache["info"], _cache["at"] = info, time.time()
+    return info
 
 
 def background_check():
-    def run():
-        _cache["info"] = check()
-    threading.Thread(target=run, daemon=True).start()
+    threading.Thread(target=lambda: _store(check()), daemon=True).start()
 
 
-def cached():
-    return _cache["info"]
+def cached(max_age=CACHE_SECONDS):
+    """Last check result, or None if it is missing or older than max_age seconds."""
+    if _cache["info"] is not None and time.time() - _cache["at"] <= max_age:
+        return _cache["info"]
+    return None
+
+
+def fresh():
+    """Check GitHub now (a release may have been published since the app started)."""
+    return _store(check())
+
+
+def log(msg):
+    """Append to update.log in the data folder so a failed update can be diagnosed."""
+    try:
+        from .store import data_dir
+        with open(os.path.join(data_dir(), "update.log"), "a", encoding="utf-8") as f:
+            f.write(time.strftime("%Y-%m-%d %H:%M:%S ") + msg + "\n")
+    except OSError:
+        pass

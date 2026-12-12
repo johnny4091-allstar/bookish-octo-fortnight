@@ -277,9 +277,14 @@ def relaunch():
     flags = 0
     if sys.platform == "win32":
         flags = 0x00000008 | 0x00000200 | 0x08000000  # DETACHED_PROCESS | NEW_PROCESS_GROUP | NO_WINDOW
-    subprocess.Popen([sys.executable] + relaunch_args(sys.argv[1:], _CURRENT_PORT[0]),
-                     env=env, creationflags=flags, close_fds=True,
-                     stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    try:
+        subprocess.Popen([sys.executable] + relaunch_args(sys.argv[1:], _CURRENT_PORT[0]),
+                         env=env, creationflags=flags, close_fds=True,
+                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        updater.log("restarted after update")
+    except OSError as e:
+        updater.log(f"restart after update failed: {e}")
+        raise
 
 
 _CURRENT_PORT = [8765]
@@ -395,7 +400,7 @@ def make_handler(store, jobs, password=None, ctl=None):
             if u.path == "/api/settings" and ctl:
                 return self._json(ctl.public())
             if u.path == "/api/update":
-                info = updater.cached() or updater.check()
+                info = updater.fresh() if "fresh" in parse_qs(u.query) else (updater.cached() or updater.fresh())
                 return self._json(dict(info, can_install=updater.can_self_update()))
             if u.path == "/api/channels":
                 q, g, st, kd = self._params(u.query)
@@ -518,7 +523,7 @@ def make_handler(store, jobs, password=None, ctl=None):
             if path == "/api/update/apply":
                 if not updater.can_self_update():
                     return self._json({"message": "Updating in place only works for the Windows .exe."})
-                info = updater.check()
+                info = updater.fresh()
                 msg = updater.apply_update(info, sys.executable)
                 done = msg.startswith("Updated")
                 if done and ctl:
