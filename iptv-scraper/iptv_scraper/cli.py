@@ -1,0 +1,163 @@
+"""IPTV Scraper: search public playlists, test streams, export M3U (Windows)."""
+import argparse
+import os
+import re
+import sys
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from datetime import datetime
+
+import requests
+from requests.adapters import HTTPAdapter
+
+from . import __version__
+from .m3u import Channel, parse_m3u, write_m3u
+
+DEFAULT_SOURCES = ["https://iptv-org.github.io/iptv/index.m3u"]
+WORKERS = 25
+HEADERS = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) iptv-scraper/" + __version__}
+POPULAR = ["BBC", "CNN", "Al Jazeera", "France 24", "DW", "Euronews", "NASA",
+           "Sky News", "Bloomberg", "Arirang", "NHK", "RT", "CGTN", "News", "Sports",
+           "Movies", "Kids", "Music", "Documentary"]
+
+
+def make_session():
+    s = requests.Session()
+    s.headers.update(HEADERS)
+    adapter = HTTPAdapter(pool_connections=WORKERS, pool_maxsize=WORKERS * 2)
+    s.mount("http://", adapter)
+    s.mount("https://", adapter)
+    return s
+
+
+def fetch_channels(session, sources):
+    channels = []
+    for url in sources:
+        print(f"[*] Downloading playlist: {url}")
+        try:
+            r = session.get(url, timeout=30)
+            r.raise_for_status()
+            channels.extend(parse_m3u(r.text))
+        except requests.RequestException as e:
+            print(f"[!] Could not load {url}: {e}")
+    return channels
+
+
+def search(channels, query):
+    """Match when every word of the query appears in name or group."""
+    words = query.lower().split()
+    out, seen = [], set()
+    for ch in channels:
+        hay = f"{ch.name} {ch.group}".lower()
+        if all(w in hay for w in words) and ch.url not in seen:
+            seen.add(ch.url)
+            out.append(ch)
+    return out
+
+
+def test_stream(session, url, timeout=8):
+    """Return True if the URL answers and looks like a playable stream."""
+    try:
+        with session.get(url, timeout=timeout, stream=True) as r:
+            if r.status_code != 200:
+                return False
+            ctype = r.headers.get("Content-Type", "").lower()
+            chunk = next(r.iter_content(chunk_size=2048), b"")
+            if not chunk:
+                return False
+            if b"#EXTM3U" in chunk[:64]:
+                return True
+            return not ctype.startswith("text/html")
+    except (requests.RequestException, StopIteration):
+        return False
+
+
+def validate(session, candidates, needed):
+    """Test candidates in parallel; stop once `needed` working ones are found."""
+    working = []
+    ex = ThreadPoolExecutor(max_workers=WORKERS)
+    futures = {ex.submit(test_stream, session, c.url): c for c in candidates}
+    done = 0
+    try:
+        for fut in as_completed(futures):
+            done += 1
+            ch = futures[fut]
+            if fut.result():
+                working.append(ch)
+                print(f"[+] ({len(working)}/{needed}) {ch.name}")
+                if len(working) >= needed:
+                    break
+            if done % 25 == 0:
+                print(f"    tested {done}/{len(candidates)}...")
+    except KeyboardInterrupt:
+        print("\n[!] Interrupted - saving what was found so far.")
+    finally:
+        ex.shutdown(wait=False, cancel_futures=True)
+    return working
+
+
+def safe_name(s):
+    return re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", s).strip(" .") or "playlist"
+
+
+def output_path(outdir, custom, query):
+    folder = os.path.join(outdir, datetime.now().strftime("%d-%m-%Y"))
+    os.makedirs(folder, exist_ok=True)
+    stem = safe_name(custom) if custom else (
+        datetime.now().strftime("%I-%M-%S-%p ") + safe_name(query).upper())
+    return os.path.join(folder, stem + ".m3u")
+
+
+def build_parser():
+    p = argparse.ArgumentParser(prog="iptv-scraper",
+                                description="Find working IPTV links in public playlists.")
+    p.add_argument("-c", "--channel", help="channel name or keyword to search for")
+    p.add_argument("-n", "--number", type=int, default=10, help="working links to find (default 10)")
+    p.add_argument("-o", "--output", help="output file name (without .m3u)")
+    p.add_argument("-d", "--outdir", default="playlists", help="output folder (default: playlists)")
+    p.add_argument("-s", "--source", action="append", help="playlist URL (repeatable)")
+    p.add_argument("--auto-save", action="store_true", help="save without asking")
+    p.add_argument("--popular-channels", action="store_true", help="show example searches")
+    p.add_argument("--version", action="version", version=__version__)
+    return p
+
+
+def main(argv=None):
+    args = build_parser().parse_args(argv)
+    if args.popular_channels:
+        print("Popular searches:\n  " + "\n  ".join(POPULAR))
+        return 0
+
+    query = args.channel or input("Channel to search for: ").strip()
+    if not query:
+        print("Nothing to search for.")
+        return 1
+
+    session = make_session()
+    channels = fetch_channels(session, args.source or DEFAULT_SOURCES)
+    candidates = search(channels, query)
+    print(f"[*] {len(channels)} channels loaded, {len(candidates)} match '{query}'.")
+    if not candidates:
+        return 1
+
+    working = validate(session, candidates, max(1, args.number))
+    print(f"[*] Found {len(working)} working link(s).")
+    if not working:
+        return 1
+
+    if not args.auto_save and input("Save playlist? [Y/n] ").strip().lower() in ("n", "no"):
+        return 0
+    path = output_path(args.outdir, args.output, query)
+    write_m3u(path, working)
+    print(f"[+] Saved: {os.path.abspath(path)}")
+    return 0
+
+
+def run():
+    try:
+        sys.exit(main())
+    except KeyboardInterrupt:
+        sys.exit(130)
+    finally:
+        # keep the window open when double-clicked from Explorer
+        if getattr(sys, "frozen", False) and len(sys.argv) == 1:
+            input("\nPress Enter to close...")
